@@ -64,9 +64,17 @@ class TestHexagonalAPI(unittest.IsolatedAsyncioTestCase):
                 r_q = await client.get("/api/channels?q=upload&hd_only=true")
                 self.assertEqual(r_q.json()["total"], 1)
 
-                # Validación de seguridad en /api/proxy
+                # Validación de seguridad en /api/proxy (file:// y SSRF loopback)
                 r_bad = await client.get("/api/proxy?url=file:///etc/passwd")
                 self.assertEqual(r_bad.status_code, 400)
+
+                r_ssrf = await client.get("/api/proxy?url=http://127.0.0.1:8000/api/sources")
+                self.assertEqual(r_ssrf.status_code, 400)
+
+                # Endpoint de salud /api/health
+                r_health = await client.get("/api/health")
+                self.assertEqual(r_health.status_code, 200)
+                self.assertEqual(r_health.json()["status"], "ok")
 
                 # Validación de 404 en fuente inexistente
                 r_404 = await client.post("/api/sources/no_existe/select")

@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ChannelSidebar } from "./components/ChannelSidebar";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { CategoryRail, DisneyChannelCard, SkeletonRail } from "./components/CategoryRail";
+import { HubsRow } from "./components/HubsRow";
 import { SeriesPanel } from "./components/SeriesPanel";
 import { SourceToolbar } from "./components/SourceToolbar";
 import { TopBar } from "./components/TopBar";
 import { VideoStage } from "./components/VideoStage";
+import { useUserLibrary } from "./hooks/useUserLibrary";
 import { api } from "./services/api";
 import type {
   ActiveTab,
@@ -34,12 +36,31 @@ export default function App() {
   const [playback, setPlayback] = useState<PlaybackRequest | null>(null);
   const [useProxy, setUseProxy] = useState(true);
   const [globalNotice, setGlobalNotice] = useState("Conectando automáticamente...");
+  const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const { favorites, recents, favoriteUrls, toggleFavorite, recordRecent } = useUserLibrary();
 
   const [seriesDetails, setSeriesDetails] = useState<SeriesDetails | null>(null);
   const xtreamCredsRef = useRef<{ server: string; username: string; password: string } | null>(
     null
   );
   const didMountFiltersRef = useRef(false);
+  const skipNextFilterFetchRef = useRef(false);
+
+  const showToast = useCallback((message: string) => {
+    setToast(message);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 2600);
+  }, []);
+
+  const handleToggleFavorite = useCallback(
+    (ch: Channel) => {
+      const wasFav = favoriteUrls.has(ch.url);
+      toggleFavorite(ch);
+      showToast(wasFav ? `Quitado de favoritos: ${ch.name}` : `⭐ Agregado a favoritos: ${ch.name}`);
+    },
+    [favoriteUrls, toggleFavorite, showToast]
+  );
 
   const refreshChannels = useCallback(
     async (opts?: { q?: string; group?: string; hdOnly?: boolean }) => {
@@ -56,7 +77,7 @@ export default function App() {
     [query, selectedGroup, hdOnly]
   );
 
-  // Auto-conexión inicial al arrancar la app
+  // Auto-conexión inicial
   useEffect(() => {
     let active = true;
     (async () => {
@@ -69,7 +90,7 @@ export default function App() {
         const current = srcResp.sources.find((s) => s.id === srcResp.active_source_id);
         setGlobalNotice(
           current
-            ? `Conectado automáticamente a ${current.name}. Elige un canal para reproducir.`
+            ? `Conectado a ${current.name}. Elige un canal para reproducir.`
             : "Elige una fuente o canal para comenzar."
         );
         await refreshChannels({ q: "", group: "", hdOnly: false });
@@ -84,19 +105,29 @@ export default function App() {
     };
   }, []);
 
-  // Sincronización silenciosa mientras el validador interno filtra canales en segundo plano
+  // Sincronización rápida inicial (650 ms) y luego cada 1.8 s mientras valida en background
   useEffect(() => {
     if (!isValidatingBg) return;
+    const firstTick = setTimeout(() => {
+      refreshChannels().catch(() => {});
+    }, 650);
     const interval = setInterval(() => {
       refreshChannels().catch(() => {});
-    }, 2000);
-    return () => clearInterval(interval);
+    }, 1800);
+    return () => {
+      clearTimeout(firstTick);
+      clearInterval(interval);
+    };
   }, [isValidatingBg, refreshChannels]);
 
-  // Debounce de búsqueda y filtros (evita doble fetch en el montaje inicial)
+  // Debounce de búsqueda y filtros (evita doble fetch al cambiar fuente)
   useEffect(() => {
     if (!didMountFiltersRef.current) {
       didMountFiltersRef.current = true;
+      return;
+    }
+    if (skipNextFilterFetchRef.current) {
+      skipNextFilterFetchRef.current = false;
       return;
     }
     const timer = setTimeout(() => {
@@ -112,12 +143,19 @@ export default function App() {
     try {
       const res = await api.selectSource(sourceId, force);
       setActiveSourceId(sourceId);
-      setSelectedGroup("");
+      if (selectedGroup !== "") {
+        skipNextFilterFetchRef.current = true;
+        setSelectedGroup("");
+      }
       setSeriesDetails(null);
-      setGlobalNotice(`${res.message} (${res.total} canales)`);
+      const msg = res.total > 0 ? `${res.message} (${res.total} canales)` : `${res.message} · preparando canales...`;
+      setGlobalNotice(msg);
+      showToast(msg);
       await refreshChannels({ q: query, group: "", hdOnly });
     } catch (err) {
-      setGlobalNotice(err instanceof Error ? err.message : "No se pudo conectar");
+      const msg = err instanceof Error ? err.message : "No se pudo conectar";
+      setGlobalNotice(msg);
+      showToast(msg);
     } finally {
       setLoadingSource(false);
     }
@@ -163,6 +201,7 @@ export default function App() {
       const res = await api.loadPlaylistUrl(url);
       setSelectedGroup("");
       setSeriesDetails(null);
+      setActiveTab("sources");
       setGlobalNotice(`${res.message} (${res.total} canales)`);
       await refreshChannels({ q: "", group: "", hdOnly });
     } catch (err) {
@@ -178,6 +217,7 @@ export default function App() {
       const res = await api.uploadPlaylist(file);
       setSelectedGroup("");
       setSeriesDetails(null);
+      setActiveTab("sources");
       setGlobalNotice(`${res.message} (${res.total} canales)`);
       await refreshChannels({ q: "", group: "", hdOnly });
     } catch (err) {
@@ -215,6 +255,7 @@ export default function App() {
       };
       setSelectedGroup("");
       setSeriesDetails(null);
+      setActiveTab("sources");
       setGlobalNotice(`Xtream conectado (${res.total} elementos)`);
       await refreshChannels({ q: "", group: "", hdOnly: false });
     } catch (err) {
@@ -224,41 +265,48 @@ export default function App() {
     }
   };
 
-  const handleSelectChannel = useCallback(async (ch: Channel) => {
-    setActiveChannelId(ch.id);
+  const handleSelectChannel = useCallback(
+    async (ch: Channel) => {
+      setActiveChannelId(ch.id);
 
-    if (ch.kind === "series" && xtreamCredsRef.current) {
-      setGlobalNotice(`Cargando episodios de ${ch.name}...`);
-      try {
-        const details = await api.getXtreamSeries(ch.id, xtreamCredsRef.current);
-        setSeriesDetails(details);
-        setGlobalNotice(`Serie lista: ${details.title}`);
-      } catch (err) {
-        setGlobalNotice(err instanceof Error ? err.message : "No se pudieron cargar episodios");
+      if (ch.kind === "series" && xtreamCredsRef.current) {
+        setGlobalNotice(`Cargando episodios de ${ch.name}...`);
+        try {
+          const details = await api.getXtreamSeries(ch.id, xtreamCredsRef.current);
+          setSeriesDetails(details);
+          setGlobalNotice(`Serie lista: ${details.title}`);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        } catch (err) {
+          setGlobalNotice(err instanceof Error ? err.message : "No se pudieron cargar episodios");
+        }
+        return;
       }
-      return;
-    }
 
-    setSeriesDetails(null);
-    setPlayback({
-      title: ch.name,
-      url: ch.url,
-      referer: ch.referer,
-      user_agent: ch.user_agent,
-    });
-  }, []);
+      setSeriesDetails(null);
+      recordRecent(ch);
+      setPlayback({
+        title: ch.name,
+        url: ch.url,
+        referer: ch.referer,
+        user_agent: ch.user_agent,
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    },
+    [recordRecent]
+  );
 
   const stepChannel = useCallback(
     (delta: number) => {
       if (channels.length === 0) return;
-      const idx = channels.findIndex((c) => c.id === activeChannelId);
+      const idx = playback?.url
+        ? channels.findIndex((c) => c.url === playback.url)
+        : channels.findIndex((c) => c.id === activeChannelId);
       const nextIdx = idx < 0 ? 0 : (idx + delta + channels.length) % channels.length;
       void handleSelectChannel(channels[nextIdx]);
     },
-    [channels, activeChannelId, handleSelectChannel]
+    [channels, playback?.url, activeChannelId, handleSelectChannel]
   );
 
-  // Atajos de teclado (Ley de Fitts: distancia D = 0)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
@@ -277,70 +325,191 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [stepChannel]);
 
+  // Agrupar canales en carriles horizontales estilo Disney+
+  const categoryRails = useMemo(() => {
+    const map = new Map<string, Channel[]>();
+    for (const ch of channels) {
+      const key = ch.group || "Destacados";
+      const list = map.get(key);
+      if (list) list.push(ch);
+      else map.set(key, [ch]);
+    }
+    return Array.from(map.entries()).sort((a, b) => b[1].length - a[1].length);
+  }, [channels]);
+
+  const showGridMode = Boolean(query.trim() || selectedGroup || categoryRails.length <= 1);
+
   return (
-    <div className="app-shell">
+    <div className="dplus-shell">
       <div className="ambient-aurora" aria-hidden="true" />
 
       <TopBar
         activeTab={activeTab}
         onTabChange={setActiveTab}
-        theaterMode={theaterMode}
-        onToggleTheater={() => setTheaterMode((v) => !v)}
         totalChannels={totalChannels}
+        query={query}
+        onQueryChange={setQuery}
+        hdOnly={hdOnly}
+        onHdOnlyChange={setHdOnly}
       />
 
-      <SourceToolbar
-        activeTab={activeTab}
-        sources={sources}
-        activeSourceId={activeSourceId}
-        loadingSource={loadingSource}
-        onSelectSource={handleSelectSource}
-        onCreateSource={handleCreateSource}
-        onDeleteSource={handleDeleteSource}
-        onLoadUrl={handleLoadUrl}
-        onUploadFile={handleUploadFile}
-        onLoadDemo={handleLoadDemo}
-        onConnectXtream={handleConnectXtream}
-      />
+      {activeTab !== "sources" && (
+        <SourceToolbar
+          activeTab={activeTab}
+          sources={sources}
+          activeSourceId={activeSourceId}
+          loadingSource={loadingSource}
+          onSelectSource={handleSelectSource}
+          onCreateSource={handleCreateSource}
+          onDeleteSource={handleDeleteSource}
+          onLoadUrl={handleLoadUrl}
+          onUploadFile={handleUploadFile}
+          onLoadDemo={handleLoadDemo}
+          onConnectXtream={handleConnectXtream}
+        />
+      )}
 
-      <main className={`workspace ${theaterMode ? "theater" : ""}`}>
+      <main className={`dplus-main ${theaterMode ? "theater" : ""}`}>
+        <VideoStage
+          playback={playback}
+          useProxy={useProxy}
+          onToggleProxy={setUseProxy}
+          featuredChannels={channels}
+          onPlayChannel={handleSelectChannel}
+          onStopPlayback={() => {
+            setPlayback(null);
+            setActiveChannelId(null);
+            setTheaterMode(false);
+          }}
+          globalNotice={globalNotice}
+          canStepChannel={channels.length > 0}
+          onPrevChannel={() => stepChannel(-1)}
+          onNextChannel={() => stepChannel(1)}
+          theaterMode={theaterMode}
+          onToggleTheater={() => setTheaterMode((v) => !v)}
+        />
+
+        <SeriesPanel
+          series={seriesDetails}
+          onPlayEpisode={(title, url) => {
+            setPlayback({ title, url });
+            window.scrollTo({ top: 0, behavior: "smooth" });
+          }}
+        />
+
         {!theaterMode && (
-          <ChannelSidebar
-            channels={channels}
-            total={totalChannels}
-            groups={groups}
-            query={query}
-            selectedGroup={selectedGroup}
-            hdOnly={hdOnly}
-            activeChannelId={activeChannelId}
-            onQueryChange={setQuery}
-            onGroupChange={setSelectedGroup}
-            onHdOnlyChange={setHdOnly}
-            onSelectChannel={handleSelectChannel}
-          />
+          <>
+            <HubsRow
+              sources={sources}
+              activeSourceId={activeSourceId}
+              loadingSource={loadingSource}
+              onSelectSource={handleSelectSource}
+              onDeleteSource={handleDeleteSource}
+              onLoadDemo={handleLoadDemo}
+            />
+
+            {groups.length > 1 && (
+              <div className="category-pills-bar" role="tablist" aria-label="Filtrar categoría">
+                <button
+                  type="button"
+                  className={`cat-pill ${selectedGroup === "" ? "active" : ""}`}
+                  onClick={() => setSelectedGroup("")}
+                >
+                  Todas
+                </button>
+                {groups.slice(0, 14).map((g) => (
+                  <button
+                    key={g}
+                    type="button"
+                    className={`cat-pill ${selectedGroup === g ? "active" : ""}`}
+                    onClick={() => setSelectedGroup(selectedGroup === g ? "" : g)}
+                  >
+                    {g}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {!query.trim() && !selectedGroup && favorites.length > 0 && (
+              <CategoryRail
+                title="⭐ Mis Favoritos"
+                channels={favorites}
+                activeChannelUrl={playback?.url || null}
+                favoriteUrls={favoriteUrls}
+                onSelectChannel={handleSelectChannel}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            )}
+
+            {!query.trim() && !selectedGroup && recents.length > 0 && (
+              <CategoryRail
+                title="🕒 Vistos recientemente"
+                channels={recents}
+                activeChannelUrl={playback?.url || null}
+                favoriteUrls={favoriteUrls}
+                onSelectChannel={handleSelectChannel}
+                onToggleFavorite={handleToggleFavorite}
+              />
+            )}
+
+            {loadingSource || (isValidatingBg && channels.length === 0) ? (
+              <div className="rails-stack">
+                <SkeletonRail title="Cargando canales verificados" />
+                <SkeletonRail title="Preparando categorías" />
+              </div>
+            ) : channels.length === 0 ? (
+              <div className="dplus-empty">
+                No hay canales disponibles con los filtros actuales.
+              </div>
+            ) : showGridMode ? (
+              <section className="grid-section">
+                <div className="rail-header">
+                  <div className="rail-title-wrap">
+                    <h2>
+                      {query.trim()
+                        ? `Resultados para "${query.trim()}"`
+                        : selectedGroup || "Canales disponibles"}
+                    </h2>
+                    <span className="rail-count">{channels.length}</span>
+                  </div>
+                </div>
+                <div className="dplus-grid">
+                  {channels.map((ch) => (
+                    <DisneyChannelCard
+                      key={`${ch.id}-${ch.url}`}
+                      channel={ch}
+                      isActive={Boolean(playback?.url && ch.url === playback.url)}
+                      isFavorite={favoriteUrls.has(ch.url)}
+                      onSelect={handleSelectChannel}
+                      onToggleFavorite={handleToggleFavorite}
+                    />
+                  ))}
+                </div>
+              </section>
+            ) : (
+              <div className="rails-stack">
+                {categoryRails.map(([groupName, groupChannels]) => (
+                  <CategoryRail
+                    key={groupName}
+                    title={groupName}
+                    channels={groupChannels}
+                    activeChannelUrl={playback?.url || null}
+                    favoriteUrls={favoriteUrls}
+                    onSelectChannel={handleSelectChannel}
+                    onToggleFavorite={handleToggleFavorite}
+                  />
+                ))}
+              </div>
+            )}
+          </>
         )}
-
-        <section className="main-stage">
-          <VideoStage
-            playback={playback}
-            useProxy={useProxy}
-            onToggleProxy={setUseProxy}
-            quickPicks={channels}
-            onQuickPlay={handleSelectChannel}
-            globalNotice={globalNotice}
-            canStepChannel={channels.length > 0}
-            onPrevChannel={() => stepChannel(-1)}
-            onNextChannel={() => stepChannel(1)}
-            theaterMode={theaterMode}
-            onToggleTheater={() => setTheaterMode((v) => !v)}
-          />
-
-          <SeriesPanel
-            series={seriesDetails}
-            onPlayEpisode={(title, url) => setPlayback({ title, url })}
-          />
-        </section>
       </main>
+
+      {toast && (
+        <div className="dplus-toast" role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
     </div>
   );
 }

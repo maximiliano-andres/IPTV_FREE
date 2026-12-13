@@ -116,6 +116,20 @@ class TestApplicationUseCases(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(EmptyPlaylistError):
             service.load_from_text("#EXTM3U\n# sin canales\n")
 
+    async def test_channels_are_always_sorted_alphabetically(self):
+        state = InMemoryChannelState()
+        from backend.domain.models import Channel
+
+        state.set_current_channels(
+            [
+                Channel(1, "Zeta TV", "https://a.test/z.m3u8"),
+                Channel(2, "alpha TV", "https://a.test/a.m3u8"),
+            ]
+        )
+        state.append_current_channel(Channel(3, "Beta TV", "https://a.test/b.m3u8"))
+        names = [c.name for c in state.get_current_channels()]
+        self.assertEqual(names, ["alpha TV", "Beta TV", "Zeta TV"])
+
     async def test_proxy_service_rewrites_manifest(self):
         proxy = ProxyService(FakeStreamProxy())
         res = await proxy.proxy("https://cdn.test/live/master.m3u8")

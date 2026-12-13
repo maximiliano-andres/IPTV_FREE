@@ -4,6 +4,7 @@ import httpx
 
 from backend.domain.exceptions import NotFoundError, UpstreamError
 from backend.domain.models import PlaylistSource
+from backend.domain.rules import validate_http_url
 
 DEFAULT_UA = (
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
@@ -30,6 +31,7 @@ class HttpPlaylistFetcher:
                 timeout=self._timeout, follow_redirects=True, verify=False
             ) as client:
                 resp = await client.get(source.url, headers={"User-Agent": DEFAULT_UA})
+                validate_http_url(str(resp.url))
                 resp.raise_for_status()
                 return resp.text
         except httpx.HTTPError as exc:

@@ -1,5 +1,17 @@
-import { useRef } from "react";
-import { Maximize2, Minimize2, Play, Shield, SkipBack, SkipForward, Tv } from "lucide-react";
+import { useRef, useState } from "react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Maximize2,
+  Minimize2,
+  PictureInPicture2,
+  Play,
+  Shield,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useHlsPlayer } from "../hooks/useHlsPlayer";
 import type { Channel, PlaybackRequest } from "../types/iptv";
 
@@ -7,8 +19,9 @@ interface VideoStageProps {
   playback: PlaybackRequest | null;
   useProxy: boolean;
   onToggleProxy: (val: boolean) => void;
-  quickPicks: Channel[];
-  onQuickPlay: (ch: Channel) => void;
+  featuredChannels: Channel[];
+  onPlayChannel: (ch: Channel) => void;
+  onStopPlayback: () => void;
   globalNotice: string;
   canStepChannel: boolean;
   onPrevChannel: () => void;
@@ -21,8 +34,9 @@ export function VideoStage({
   playback,
   useProxy,
   onToggleProxy,
-  quickPicks,
-  onQuickPlay,
+  featuredChannels,
+  onPlayChannel,
+  onStopPlayback,
   globalNotice,
   canStepChannel,
   onPrevChannel,
@@ -31,106 +45,232 @@ export function VideoStage({
   onToggleTheater,
 }: VideoStageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const { statusKind, statusMessage } = useHlsPlayer(videoRef, playback, useProxy);
+  const [heroIndex, setHeroIndex] = useState(0);
+  const { statusKind, statusMessage, levels, selectedLevel, setQualityLevel } = useHlsPlayer(
+    videoRef,
+    playback,
+    useProxy
+  );
+
+  const heroPool = featuredChannels.slice(0, 5);
+  const safeHeroIdx = heroPool.length > 0 ? heroIndex % heroPool.length : 0;
+  const heroChannel = heroPool[safeHeroIdx] || null;
+  const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
+
+  const handleTogglePip = async () => {
+    const video = videoRef.current;
+    if (!video || !pipSupported) return;
+    try {
+      if (document.pictureInPictureElement) {
+        await document.exitPictureInPicture();
+      } else {
+        await video.requestPictureInPicture();
+      }
+    } catch {
+      // Algunos navegadores bloquean PiP si el video aún no tiene metadata cargada
+    }
+  };
 
   return (
-    <div className="stage-wrapper">
-      <div className={`cinema-frame ${statusKind === "playing" ? "is-playing" : ""}`}>
-        <video
-          ref={videoRef}
-          controls
-          playsInline
-          className={playback ? "visible" : "hidden-video"}
-        />
+    <section className={`dplus-hero-wrap ${theaterMode ? "is-theater" : ""}`}>
+      {playback ? (
+        <div className="dplus-player-stage">
+          <div className={`cinema-frame ${statusKind === "playing" ? "is-playing" : ""}`}>
+            <video ref={videoRef} controls playsInline className="visible" />
+          </div>
 
-        {!playback && (
-          <div className="hero-empty">
-            <div className="hero-orb">
-              <Tv size={32} />
+          <div className="now-playing-bar">
+            <div className="np-left">
+              <div className={`status-indicator ${statusKind}`} />
+              <div className="np-meta">
+                <h3>{playback.title}</h3>
+                <p className={`np-status ${statusKind === "error" ? "is-error" : ""}`}>
+                  {statusMessage}
+                </p>
+              </div>
             </div>
-            <h2>Listo para reproducir en alta definición</h2>
-            <p>{globalNotice}</p>
 
-            {quickPicks.length > 0 && (
-              <div className="quick-picks">
-                {quickPicks.slice(0, 4).map((ch) => (
+            <div className="np-actions">
+              {levels.length > 1 && (
+                <select
+                  className="glass-select quality-select"
+                  value={selectedLevel}
+                  onChange={(e) => setQualityLevel(Number(e.target.value))}
+                  aria-label="Calidad de video"
+                  title="Seleccionar resolución HLS"
+                >
+                  <option value={-1}>Calidad: Auto</option>
+                  {levels.map((lvl) => (
+                    <option key={lvl.index} value={lvl.index}>
+                      {lvl.label}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <div className="np-stepper" role="group" aria-label="Control de canales">
+                <button
+                  type="button"
+                  className="btn-icon-sq"
+                  onClick={onPrevChannel}
+                  disabled={!canStepChannel}
+                  title="Canal anterior (tecla [ )"
+                  aria-label="Canal anterior"
+                >
+                  <SkipBack size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon-sq"
+                  onClick={onNextChannel}
+                  disabled={!canStepChannel}
+                  title="Canal siguiente (tecla ] )"
+                  aria-label="Canal siguiente"
+                >
+                  <SkipForward size={16} />
+                </button>
+                {pipSupported && (
                   <button
-                    key={ch.id}
                     type="button"
-                    className="quick-chip"
-                    onClick={() => onQuickPlay(ch)}
+                    className="btn-icon-sq"
+                    onClick={handleTogglePip}
+                    title="Picture-in-Picture (ventana flotante)"
+                    aria-label="Picture-in-Picture"
+                  >
+                    <PictureInPicture2 size={16} />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`btn-icon-sq ${theaterMode ? "active" : ""}`}
+                  onClick={onToggleTheater}
+                  title={theaterMode ? "Salir de modo cine (tecla T)" : "Modo cine (tecla T)"}
+                  aria-label={theaterMode ? "Salir de modo cine" : "Modo cine"}
+                >
+                  {theaterMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+                </button>
+                <button
+                  type="button"
+                  className="btn-icon-sq"
+                  onClick={onStopPlayback}
+                  title="Cerrar reproductor"
+                  aria-label="Cerrar reproductor"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <label
+                className="proxy-switch"
+                title="Reenvía el stream por tu backend FastAPI para evitar errores CORS"
+              >
+                <Shield size={15} />
+                <span>Proxy CORS</span>
+                <input
+                  type="checkbox"
+                  checked={useProxy}
+                  onChange={(e) => onToggleProxy(e.target.checked)}
+                />
+                <span className="switch-track">
+                  <span className="switch-thumb" />
+                </span>
+              </label>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div className="dplus-hero-banner">
+          <div className="hero-bg-mesh" aria-hidden="true" />
+
+          <div className="hero-content">
+            <span className="hero-eyebrow">
+              <Sparkles size={13} />
+              <span>EN VIVO · ALTA DEFINICIÓN</span>
+            </span>
+
+            <h2 className="hero-title">
+              {heroChannel ? heroChannel.name : "Explora TV en vivo sin límites"}
+            </h2>
+            <p className="hero-desc">
+              {heroChannel
+                ? `${heroChannel.group || "Transmisión en directo"} · ${globalNotice}`
+                : globalNotice}
+            </p>
+
+            <div className="hero-cta-row">
+              {heroChannel && (
+                <button
+                  type="button"
+                  className="hero-play-btn"
+                  onClick={() => onPlayChannel(heroChannel)}
+                >
+                  <Play size={18} fill="currentColor" />
+                  <span>Ver ahora</span>
+                </button>
+              )}
+
+              {heroPool
+                .filter((_, idx) => idx !== safeHeroIdx)
+                .slice(0, 3)
+                .map((ch) => (
+                  <button
+                    key={`${ch.id}-${ch.url}`}
+                    type="button"
+                    className="hero-secondary-btn"
+                    onClick={() => onPlayChannel(ch)}
                   >
                     <Play size={14} />
                     <span>{ch.name}</span>
                   </button>
                 ))}
+            </div>
+
+            {heroPool.length > 1 && (
+              <div className="hero-carousel-controls" aria-label="Cambiar destacado">
+                <button
+                  type="button"
+                  className="btn-icon-sq hero-nav-btn"
+                  onClick={() => setHeroIndex((i) => (i - 1 + heroPool.length) % heroPool.length)}
+                  aria-label="Destacado anterior"
+                >
+                  <ChevronLeft size={16} />
+                </button>
+                <div className="hero-dots">
+                  {heroPool.map((ch, idx) => (
+                    <button
+                      key={`${ch.id}-${ch.url}`}
+                      type="button"
+                      className={`hero-dot ${idx === safeHeroIdx ? "active" : ""}`}
+                      onClick={() => setHeroIndex(idx)}
+                      aria-label={`Ver destacado ${idx + 1}: ${ch.name}`}
+                    />
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  className="btn-icon-sq hero-nav-btn"
+                  onClick={() => setHeroIndex((i) => (i + 1) % heroPool.length)}
+                  aria-label="Siguiente destacado"
+                >
+                  <ChevronRight size={16} />
+                </button>
               </div>
             )}
           </div>
-        )}
-      </div>
 
-      <div className="now-playing-bar">
-        <div className="np-left">
-          <div className={`status-indicator ${statusKind}`} />
-          <div className="np-meta">
-            <h3>{playback ? playback.title : "Sin reproducción activa"}</h3>
-            <p className={`np-status ${statusKind === "error" ? "is-error" : ""}`}>
-              {playback ? statusMessage : globalNotice}
-            </p>
-          </div>
+          {heroChannel?.logo && (
+            <div className="hero-logo-card" aria-hidden="true">
+              <img
+                src={heroChannel.logo}
+                alt=""
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                }}
+              />
+            </div>
+          )}
         </div>
-
-        <div className="np-actions">
-          <div className="np-stepper" role="group" aria-label="Cambiar canal">
-            <button
-              type="button"
-              className="btn-icon-sq"
-              onClick={onPrevChannel}
-              disabled={!canStepChannel}
-              title="Canal anterior (tecla [ )"
-              aria-label="Canal anterior"
-            >
-              <SkipBack size={16} />
-            </button>
-            <button
-              type="button"
-              className="btn-icon-sq"
-              onClick={onNextChannel}
-              disabled={!canStepChannel}
-              title="Canal siguiente (tecla ] )"
-              aria-label="Canal siguiente"
-            >
-              <SkipForward size={16} />
-            </button>
-            <button
-              type="button"
-              className={`btn-icon-sq ${theaterMode ? "active" : ""}`}
-              onClick={onToggleTheater}
-              title={theaterMode ? "Salir de modo cine (tecla T)" : "Modo cine (tecla T)"}
-              aria-label={theaterMode ? "Salir de modo cine" : "Modo cine"}
-            >
-              {theaterMode ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
-            </button>
-          </div>
-
-          <label
-            className="proxy-switch"
-            title="Reenvía el stream por tu backend FastAPI para evitar errores CORS"
-          >
-            <Shield size={15} />
-            <span>Proxy CORS</span>
-            <input
-              type="checkbox"
-              checked={useProxy}
-              onChange={(e) => onToggleProxy(e.target.checked)}
-            />
-            <span className="switch-track">
-              <span className="switch-thumb" />
-            </span>
-          </label>
-        </div>
-      </div>
-    </div>
+      )}
+    </section>
   );
 }

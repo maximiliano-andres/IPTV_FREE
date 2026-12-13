@@ -4,9 +4,12 @@ from fastapi import APIRouter, File, Query, UploadFile
 
 from backend.adapters.inbound.schemas import PlaylistUrlRequest
 from backend.application.playlist_service import PlaylistService
+from backend.domain.exceptions import ValidationError
 
 
-def build_playlists_router(playlist_service: PlaylistService) -> APIRouter:
+def build_playlists_router(
+    playlist_service: PlaylistService, max_upload_bytes: int = 15 * 1024 * 1024
+) -> APIRouter:
     router = APIRouter(prefix="/api", tags=["playlists"])
 
     @router.post("/playlist/demo")
@@ -19,7 +22,12 @@ def build_playlists_router(playlist_service: PlaylistService) -> APIRouter:
 
     @router.post("/playlist/upload")
     async def load_playlist_from_file(file: Annotated[UploadFile, File(...)]):
-        raw = await file.read()
+        raw = await file.read(max_upload_bytes + 1)
+        if len(raw) > max_upload_bytes:
+            max_mb = max_upload_bytes // (1024 * 1024)
+            raise ValidationError(
+                f"El archivo excede el tamaño máximo permitido ({max_mb} MB)."
+            )
         text = raw.decode("utf-8", errors="ignore")
         return playlist_service.load_from_text(
             text=text, filename=file.filename or "archivo.m3u"

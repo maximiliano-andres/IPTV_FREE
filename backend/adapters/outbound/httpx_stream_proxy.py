@@ -4,6 +4,7 @@ from urllib.parse import urlparse
 import httpx
 
 from backend.domain.exceptions import UpstreamError
+from backend.domain.rules import validate_http_url
 from backend.ports.gateways import ProxiedManifest, ProxiedStream
 
 CHROME_UA = (
@@ -36,7 +37,6 @@ def _build_header_profiles(
 
     profiles: list[dict[str, str]] = []
 
-    # Perfil 1: Cabeceras explícitas (#EXTVLCOPT) o navegador Chrome estándar
     p1 = {**base_headers, "User-Agent": ua or CHROME_UA}
     if referer:
         p1["Referer"] = referer
@@ -45,14 +45,12 @@ def _build_header_profiles(
             p1["Origin"] = origin
     profiles.append(p1)
 
-    # Perfil 2: Reproductor VLC estándar
     if (ua or CHROME_UA) != VLC_UA:
         p2 = {**base_headers, "User-Agent": VLC_UA}
         if referer:
             p2["Referer"] = referer
         profiles.append(p2)
 
-    # Perfil 3: Chrome con Referer/Origin del propio host del stream
     if not referer:
         own_origin = _origin_of(url)
         if own_origin:
@@ -70,41 +68,60 @@ def _build_header_profiles(
 
 class HttpxStreamProxy:
     """Adaptador de salida optimizado:
-    - Pool persistente httpx con Keep-Alive y HTTP/2 (reutiliza TCP/TLS entre segmentos .ts)
+    - Pool persistente httpx con Keep-Alive y HTTP/2 + fallback automático a HTTP/1.1
+    - Validación anti-SSRF post-redirección
     - Fallback de cabeceras (Chrome -> VLC -> Same-Origin) + caché LRU por host
     - Soporte de Range/Content-Range para VOD/MP4
     """
 
-    def __init__(self, transport: httpx.AsyncBaseTransport | None = None) -> None:
+    def __init__(
+        self,
+        transport: httpx.AsyncBaseTransport | None = None,
+        *,
+        allow_private: bool = False,
+    ) -> None:
         self._transport = transport
-        self._client: httpx.AsyncClient | None = None
+        self._allow_private = allow_private
+        self._client_h2: httpx.AsyncClient | None = None
+        self._client_h1: httpx.AsyncClient | None = None
+        self._http1_hosts: set[str] = set()
         self._host_profile_cache: OrderedDict[str, int] = OrderedDict()
 
-    def _get_client(self) -> httpx.AsyncClient:
-        if self._client is None or self._client.is_closed:
-            timeout = httpx.Timeout(connect=6.0, read=15.0, write=10.0, pool=6.0)
-            limits = httpx.Limits(
-                max_connections=120,
-                max_keepalive_connections=50,
-                keepalive_expiry=60.0,
-            )
-            kwargs: dict = {
-                "timeout": timeout,
-                "follow_redirects": True,
-                "verify": False,
-                "limits": limits,
-            }
-            if self._transport is not None:
-                kwargs["transport"] = self._transport
-            else:
-                kwargs["http2"] = True
-            self._client = httpx.AsyncClient(**kwargs)
-        return self._client
+    def _build_client(self, *, http2: bool) -> httpx.AsyncClient:
+        timeout = httpx.Timeout(connect=6.0, read=15.0, write=10.0, pool=6.0)
+        limits = httpx.Limits(
+            max_connections=120,
+            max_keepalive_connections=50,
+            keepalive_expiry=60.0,
+        )
+        kwargs: dict = {
+            "timeout": timeout,
+            "follow_redirects": True,
+            "verify": False,
+            "limits": limits,
+        }
+        if self._transport is not None:
+            kwargs["transport"] = self._transport
+        elif http2:
+            kwargs["http2"] = True
+        return httpx.AsyncClient(**kwargs)
+
+    def _get_client(self, host: str, *, force_http1: bool = False) -> httpx.AsyncClient:
+        use_h1 = force_http1 or host in self._http1_hosts or self._transport is not None
+        if use_h1:
+            if self._client_h1 is None or self._client_h1.is_closed:
+                self._client_h1 = self._build_client(http2=False)
+            return self._client_h1
+        if self._client_h2 is None or self._client_h2.is_closed:
+            self._client_h2 = self._build_client(http2=True)
+        return self._client_h2
 
     async def aclose(self) -> None:
-        if self._client is not None and not self._client.is_closed:
-            await self._client.aclose()
-            self._client = None
+        for attr in ("_client_h2", "_client_h1"):
+            client: httpx.AsyncClient | None = getattr(self, attr)
+            if client is not None and not client.is_closed:
+                await client.aclose()
+            setattr(self, attr, None)
 
     def _remember_profile(self, host: str, index: int) -> None:
         if not host:
@@ -117,19 +134,31 @@ class HttpxStreamProxy:
     def _ordered_profiles(
         self, url: str, referer: str, ua: str, range_header: str
     ) -> list[tuple[int, dict[str, str]]]:
-        profiles = list(
-            enumerate(_build_header_profiles(url, referer, ua, range_header))
-        )
+        profiles = list(enumerate(_build_header_profiles(url, referer, ua, range_header)))
         host = urlparse(url).netloc.lower()
         preferred = self._host_profile_cache.get(host)
         if preferred is not None and 0 <= preferred < len(profiles):
             profiles.sort(key=lambda item: 0 if item[0] == preferred else 1)
         return profiles
 
+    async def _send_with_h1_fallback(
+        self, host: str, url: str, headers: dict[str, str]
+    ) -> httpx.Response:
+        client = self._get_client(host)
+        req = client.build_request("GET", url, headers=headers)
+        try:
+            return await client.send(req, stream=True)
+        except (httpx.RemoteProtocolError, httpx.ReadError):
+            if host not in self._http1_hosts and self._transport is None:
+                self._http1_hosts.add(host)
+                h1_client = self._get_client(host, force_http1=True)
+                req_h1 = h1_client.build_request("GET", url, headers=headers)
+                return await h1_client.send(req_h1, stream=True)
+            raise
+
     async def fetch_upstream(
         self, url: str, referer: str = "", ua: str = "", range_header: str = ""
     ) -> ProxiedManifest | ProxiedStream:
-        client = self._get_client()
         host = urlparse(url).netloc.lower()
         ordered = self._ordered_profiles(url, referer, ua, range_header)
 
@@ -138,11 +167,18 @@ class HttpxStreamProxy:
 
         for idx, headers in ordered:
             try:
-                req = client.build_request("GET", url, headers=headers)
-                upstream = await client.send(req, stream=True)
+                upstream = await self._send_with_h1_fallback(host, url, headers)
             except httpx.HTTPError as exc:
                 last_error = exc
                 continue
+
+            # Validación anti-SSRF sobre la URL final tras redirecciones 301/302
+            final_url = str(upstream.url)
+            try:
+                validate_http_url(final_url, allow_private=self._allow_private)
+            except Exception:
+                await upstream.aclose()
+                raise
 
             if upstream.status_code in RETRYABLE_STATUSES:
                 last_status = upstream.status_code
@@ -158,9 +194,7 @@ class HttpxStreamProxy:
 
             self._remember_profile(host, idx)
 
-            content_type = upstream.headers.get(
-                "content-type", "application/octet-stream"
-            )
+            content_type = upstream.headers.get("content-type", "application/octet-stream")
             is_m3u8 = (
                 ".m3u8" in url.lower()
                 or "mpegurl" in content_type.lower()
@@ -170,7 +204,6 @@ class HttpxStreamProxy:
             if is_m3u8:
                 try:
                     body = (await upstream.aread()).decode("utf-8", errors="ignore")
-                    final_url = str(upstream.url)
                 finally:
                     await upstream.aclose()
                 return ProxiedManifest(content=body, final_url=final_url)

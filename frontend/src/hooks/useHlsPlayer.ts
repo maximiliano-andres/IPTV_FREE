@@ -1,12 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type HlsType from "hls.js";
 import { api } from "../services/api";
 import type { PlaybackRequest, PlayerStatusKind } from "../types/iptv";
+
+export interface QualityLevel {
+  index: number;
+  height: number;
+  label: string;
+}
 
 interface PlayerState {
   statusKind: PlayerStatusKind;
   statusMessage: string;
   activeMode: "proxy" | "direct" | null;
+  levels: QualityLevel[];
+  selectedLevel: number;
 }
 
 const MAX_MEDIA_RECOVERIES = 3;
@@ -29,9 +37,18 @@ export function useHlsPlayer(
   const hlsRef = useRef<HlsType | null>(null);
   const [state, setState] = useState<PlayerState>({
     statusKind: "idle",
-    statusMessage: "Selecciona un canal de la barra lateral para comenzar.",
+    statusMessage: "Selecciona un canal para comenzar.",
     activeMode: null,
+    levels: [],
+    selectedLevel: -1,
   });
+
+  const setQualityLevel = useCallback((levelIndex: number) => {
+    if (hlsRef.current) {
+      hlsRef.current.currentLevel = levelIndex;
+    }
+    setState((prev) => ({ ...prev, selectedLevel: levelIndex }));
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -44,6 +61,9 @@ export function useHlsPlayer(
         hlsRef.current.destroy();
         hlsRef.current = null;
       }
+      video.pause();
+      video.removeAttribute("src");
+      video.load();
     };
 
     const startPlayback = async (attempt: number, tryProxy: boolean) => {
@@ -67,6 +87,8 @@ export function useHlsPlayer(
             ? `Conectando a ${playback.title}...`
             : `Reintentando ${playback.title} (${tryProxy ? "vía proxy" : "conexión directa"})...`,
         activeMode: tryProxy ? "proxy" : "direct",
+        levels: [],
+        selectedLevel: -1,
       });
 
       const isHls = playback.url.toLowerCase().includes("m3u8");
@@ -98,13 +120,31 @@ export function useHlsPlayer(
           hls.loadSource(playUrl);
           hls.attachMedia(video);
 
-          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+          hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
             if (cancelled) return;
             video.play().catch(() => {});
+
+            const seen = new Set<number>();
+            const parsedLevels: QualityLevel[] = (data.levels || [])
+              .map((lvl, idx) => ({
+                index: idx,
+                height: lvl.height || 0,
+                label: lvl.height ? `${lvl.height}p` : `${Math.round((lvl.bitrate || 0) / 1000)}k`,
+              }))
+              .filter((lvl) => {
+                if (!lvl.height) return true;
+                if (seen.has(lvl.height)) return false;
+                seen.add(lvl.height);
+                return true;
+              })
+              .sort((a, b) => b.height - a.height);
+
             setState({
               statusKind: "playing",
               statusMessage: `En vivo · ${tryProxy ? "Proxy HTTP/2" : "Conexión directa"}`,
               activeMode: tryProxy ? "proxy" : "direct",
+              levels: parsedLevels,
+              selectedLevel: -1,
             });
           });
 
@@ -113,11 +153,11 @@ export function useHlsPlayer(
 
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRecoveries < MAX_MEDIA_RECOVERIES) {
               mediaRecoveries += 1;
-              setState({
+              setState((prev) => ({
+                ...prev,
                 statusKind: "loading",
                 statusMessage: `Recuperando señal (${mediaRecoveries}/${MAX_MEDIA_RECOVERIES})...`,
-                activeMode: tryProxy ? "proxy" : "direct",
-              });
+              }));
               hls.recoverMediaError();
               return;
             }
@@ -129,11 +169,11 @@ export function useHlsPlayer(
               networkRecoveries < MAX_NETWORK_RECOVERIES
             ) {
               networkRecoveries += 1;
-              setState({
+              setState((prev) => ({
+                ...prev,
                 statusKind: "loading",
                 statusMessage: `Reconectando stream (${networkRecoveries}/${MAX_NETWORK_RECOVERIES})...`,
-                activeMode: tryProxy ? "proxy" : "direct",
-              });
+              }));
               hls.startLoad();
               return;
             }
@@ -179,11 +219,12 @@ export function useHlsPlayer(
             }
 
             if (!cancelled) {
-              setState({
+              setState((prev) => ({
+                ...prev,
                 statusKind: "error",
                 statusMessage: `No se pudo reproducir: ${detail}`,
                 activeMode: null,
-              });
+              }));
             }
           });
           return;
@@ -196,6 +237,8 @@ export function useHlsPlayer(
         statusKind: "playing",
         statusMessage: `Reproduciendo · ${tryProxy ? "Proxy HTTP/2" : "Directo"}`,
         activeMode: tryProxy ? "proxy" : "direct",
+        levels: [],
+        selectedLevel: -1,
       });
     };
 
@@ -206,5 +249,5 @@ export function useHlsPlayer(
     };
   }, [playback, useProxy, videoRef]);
 
-  return state;
+  return { ...state, setQualityLevel };
 }

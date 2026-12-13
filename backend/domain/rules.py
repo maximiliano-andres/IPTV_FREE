@@ -1,3 +1,4 @@
+import ipaddress
 import re
 from urllib.parse import quote, urljoin, urlparse
 
@@ -5,6 +6,7 @@ from backend.domain.exceptions import ValidationError
 from backend.domain.models import Channel
 
 ATTR_RE = re.compile(r'([\w-]+)="([^"]*)"')
+URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
 HD_KEYWORDS = ("1080p", "720p", "2160p", "1280p", "4k", "fhd", " hd")
 
 DEMO_PLAYLIST = """#EXTM3U
@@ -17,10 +19,27 @@ https://demo.unified-streaming.com/k8s/features/stable/video/tears-of-steel/tear
 """
 
 
-def validate_http_url(url: str) -> None:
+def validate_http_url(url: str, *, allow_private: bool = False) -> None:
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise ValidationError("URL inválida (solo http/https).")
+
+    if not allow_private:
+        host = (parsed.hostname or "").strip().lower()
+        if host in ("localhost", "0.0.0.0") or host.endswith((".local", ".internal")):
+            raise ValidationError("Acceso bloqueado a direcciones locales/privadas.")
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            ip = None
+        if ip is not None and (
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_reserved
+            or ip.is_multicast
+        ):
+            raise ValidationError("Acceso bloqueado a direcciones IP privadas o locales.")
 
 
 def normalize_server_url(server: str) -> str:
@@ -108,6 +127,11 @@ def build_proxy_url(target_url: str, referer: str = "", ua: str = "") -> str:
 
 def rewrite_m3u8(content: str, base_url: str, referer: str = "", ua: str = "") -> str:
     """Reescribe URLs dentro de un manifiesto HLS (.m3u8) para enrutarlas por /api/proxy."""
+
+    def _replace_uri(match: re.Match[str]) -> str:
+        abs_uri = urljoin(base_url, match.group(1))
+        return f'URI="{build_proxy_url(abs_uri, referer, ua)}"'
+
     rewritten: list[str] = []
     for line in content.splitlines():
         stripped = line.strip()
@@ -115,11 +139,7 @@ def rewrite_m3u8(content: str, base_url: str, referer: str = "", ua: str = "") -
             rewritten.append(line)
         elif stripped.startswith("#"):
             if 'URI="' in line:
-                parts = line.split('URI="', 1)
-                uri_val, rest = parts[1].split('"', 1)
-                abs_uri = urljoin(base_url, uri_val)
-                proxied = build_proxy_url(abs_uri, referer, ua)
-                rewritten.append(f'{parts[0]}URI="{proxied}"{rest}')
+                rewritten.append(URI_ATTR_RE.sub(_replace_uri, line))
             else:
                 rewritten.append(line)
         else:

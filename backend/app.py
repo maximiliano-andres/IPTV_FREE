@@ -1,12 +1,15 @@
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Any
 
+import orjson
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.adapters.inbound.playlists_router import build_playlists_router
 from backend.adapters.inbound.proxy_router import build_proxy_router
@@ -21,6 +24,7 @@ from backend.adapters.outbound.memory_cache import InMemoryChannelState
 from backend.application.playlist_service import PlaylistService
 from backend.application.proxy_service import ProxyService
 from backend.application.xtream_service import XtreamService
+from backend.config import Settings
 from backend.domain.exceptions import (
     EmptyPlaylistError,
     NotFoundError,
@@ -31,6 +35,15 @@ from backend.domain.exceptions import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 SOURCES_FILE = PROJECT_ROOT / "playlists" / "sources.json"
+
+
+class OrjsonResponse(Response):
+    """Respuesta JSON directa con orjson (Rust), sin warnings de deprecación."""
+
+    media_type = "application/json"
+
+    def render(self, content: Any) -> bytes:
+        return orjson.dumps(content)
 
 
 class SelectiveGZipMiddleware:
@@ -47,17 +60,43 @@ class SelectiveGZipMiddleware:
         await self._gzip(scope, receive, send)
 
 
+class ImmutableAssetsMiddleware:
+    """Agrega Cache-Control inmutable a assets con hash de Vite (/assets/*) para recargas 0ms."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http" or not scope.get("path", "").startswith("/assets/"):
+            await self._app(scope, receive, send)
+            return
+
+        async def _send_with_cache(message: Message) -> None:
+            if message["type"] == "http.response.start" and message.get("status") == 200:
+                headers = list(message.get("headers", []))
+                headers.append((b"cache-control", b"public, max-age=31536000, immutable"))
+                message["headers"] = headers
+            await send(message)
+
+        await self._app(scope, receive, _send_with_cache)
+
+
+logger = logging.getLogger("iptv")
+
+
 def create_app(
     sources_file: Path = SOURCES_FILE,
     base_dir: Path = PROJECT_ROOT,
     frontend_dir: Path = FRONTEND_DIST_DIR,
+    settings: Settings | None = None,
 ) -> FastAPI:
     """Composition Root: conecta adaptadores concretos con los casos de uso."""
+    cfg = settings or Settings.from_env()
     source_repo = JsonSourceRepository(sources_file=sources_file)
     channel_state = InMemoryChannelState()
     playlist_fetcher = HttpPlaylistFetcher(base_dir=base_dir)
     xtream_gateway = HttpxXtreamGateway()
-    stream_proxy = HttpxStreamProxy()
+    stream_proxy = HttpxStreamProxy(allow_private=cfg.allow_private_proxy)
     channel_validator = HttpxChannelValidator()
 
     playlist_service = PlaylistService(
@@ -74,11 +113,17 @@ def create_app(
         stream_proxy=stream_proxy,
         channel_validator=channel_validator,
         channel_state=channel_state,
+        allow_private_proxy=cfg.allow_private_proxy,
     )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         await playlist_service.auto_connect()
+        logger.info(
+            "IPTV Studio iniciado: fuente=%s canales=%d",
+            channel_state.get_active_source_id() or "demo",
+            len(channel_state.get_current_channels()),
+        )
         try:
             yield
         finally:
@@ -87,39 +132,52 @@ def create_app(
 
     application = FastAPI(
         title="IPTV Player Personal (Hexagonal)",
-        version="1.0.0",
+        version="1.2.0",
+        default_response_class=OrjsonResponse,
         lifespan=lifespan,
     )
 
     # CORS habilitado para permitir servir el frontend de forma independiente si se desea
     application.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=list(cfg.cors_origins),
         allow_methods=["*"],
         allow_headers=["*"],
     )
     application.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
+    application.add_middleware(ImmutableAssetsMiddleware)
 
-    # Mapeo centralizado de excepciones de dominio -> respuestas HTTP
+    @application.get("/api/health", tags=["system"])
+    async def health():
+        return {
+            "status": "ok",
+            "active_source_id": channel_state.get_active_source_id(),
+            "channels_loaded": len(channel_state.get_current_channels()),
+            "validating": channel_validator.is_validating(),
+        }
+
+    # Mapeo centralizado de excepciones de dominio -> respuestas HTTP (orjson en Rust)
     @application.exception_handler(ValidationError)
     async def _handle_validation(_req: Request, exc: ValidationError):
-        return JSONResponse(status_code=400, content={"detail": str(exc)})
+        return OrjsonResponse(status_code=400, content={"detail": str(exc)})
 
     @application.exception_handler(NotFoundError)
     async def _handle_not_found(_req: Request, exc: NotFoundError):
-        return JSONResponse(status_code=404, content={"detail": str(exc)})
+        return OrjsonResponse(status_code=404, content={"detail": str(exc)})
 
     @application.exception_handler(EmptyPlaylistError)
     async def _handle_empty(_req: Request, exc: EmptyPlaylistError):
-        return JSONResponse(status_code=422, content={"detail": str(exc)})
+        return OrjsonResponse(status_code=422, content={"detail": str(exc)})
 
     @application.exception_handler(UpstreamError)
     async def _handle_upstream(_req: Request, exc: UpstreamError):
-        return JSONResponse(status_code=502, content={"detail": str(exc)})
+        return OrjsonResponse(status_code=502, content={"detail": str(exc)})
 
     # Routers de la API (Inbound Adapters)
     application.include_router(build_sources_router(playlist_service))
-    application.include_router(build_playlists_router(playlist_service))
+    application.include_router(
+        build_playlists_router(playlist_service, max_upload_bytes=cfg.max_upload_bytes)
+    )
     application.include_router(build_xtream_router(xtream_service))
     application.include_router(build_proxy_router(proxy_service))
 

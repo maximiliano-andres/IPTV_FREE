@@ -1,26 +1,41 @@
-import json
+import copy
 import re
 from pathlib import Path
+
+import orjson
 
 from backend.domain.models import PlaylistSource
 
 
 class JsonSourceRepository:
-    """Adaptador de salida: persiste fuentes IPTV en un archivo JSON."""
+    """Adaptador de salida: persiste fuentes IPTV en JSON con orjson (Rust) y caché mtime."""
 
     def __init__(self, sources_file: Path) -> None:
         self._file = sources_file
+        self._cached_mtime_ns: int | None = None
+        self._cached_data: dict | None = None
 
     def _read(self) -> dict:
         if not self._file.exists():
+            self._cached_mtime_ns = None
+            self._cached_data = None
             return {"active_source_id": "", "sources": []}
-        return json.loads(self._file.read_text(encoding="utf-8"))
+
+        mtime_ns = self._file.stat().st_mtime_ns
+        if self._cached_data is not None and self._cached_mtime_ns == mtime_ns:
+            return copy.deepcopy(self._cached_data)
+
+        parsed: dict = orjson.loads(self._file.read_bytes())
+        self._cached_mtime_ns = mtime_ns
+        self._cached_data = parsed
+        return copy.deepcopy(parsed)
 
     def _write(self, data: dict) -> None:
         self._file.parent.mkdir(parents=True, exist_ok=True)
-        self._file.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-        )
+        payload = orjson.dumps(data, option=orjson.OPT_INDENT_2) + b"\n"
+        self._file.write_bytes(payload)
+        self._cached_mtime_ns = self._file.stat().st_mtime_ns
+        self._cached_data = copy.deepcopy(data)
 
     def list_all(self) -> tuple[str, list[PlaylistSource]]:
         cfg = self._read()

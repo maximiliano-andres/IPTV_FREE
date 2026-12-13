@@ -16,15 +16,18 @@ class ProxyService:
         stream_proxy: StreamProxyPort,
         channel_validator: ChannelValidatorPort | None = None,
         channel_state: ChannelStatePort | None = None,
+        *,
+        allow_private_proxy: bool = False,
     ) -> None:
         self._proxy = stream_proxy
         self._validator = channel_validator
         self._state = channel_state
+        self._allow_private_proxy = allow_private_proxy
 
     async def proxy(
         self, url: str, referer: str = "", ua: str = "", range_header: str = ""
     ) -> ProxiedManifest | ProxiedStream:
-        validate_http_url(url)
+        validate_http_url(url, allow_private=self._allow_private_proxy)
         result = await self._proxy.fetch_upstream(
             url=url, referer=referer, ua=ua, range_header=range_header
         )

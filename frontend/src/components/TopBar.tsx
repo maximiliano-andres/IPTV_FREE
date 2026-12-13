@@ -1,73 +1,102 @@
-import { Layers, Maximize2, Minimize2, PlusCircle, Radio, Tv } from "lucide-react";
+import { Home, PlusCircle, Radio, Search, Sparkles, Tv, X } from "lucide-react";
 import type { ActiveTab } from "../types/iptv";
 
 interface TopBarProps {
   activeTab: ActiveTab;
   onTabChange: (tab: ActiveTab) => void;
-  theaterMode: boolean;
-  onToggleTheater: () => void;
   totalChannels: number;
+  query: string;
+  onQueryChange: (val: string) => void;
+  hdOnly: boolean;
+  onHdOnlyChange: (val: boolean) => void;
 }
 
 export function TopBar({
   activeTab,
   onTabChange,
-  theaterMode,
-  onToggleTheater,
   totalChannels,
+  query,
+  onQueryChange,
+  hdOnly,
+  onHdOnlyChange,
 }: TopBarProps) {
   return (
-    <header className="topbar">
-      <div className="brand">
-        <div className="brand-icon">
-          <Tv size={18} />
-        </div>
-        <div className="brand-text">
-          <h1>IPTV Studio</h1>
-          <span className="brand-sub">React · Rust SWC · Hexagonal</span>
-        </div>
-        <span className="live-pill">
-          <span className="live-dot" />
-          {totalChannels} canales
-        </span>
+    <header className="dplus-header">
+      <div className="dplus-header-left">
+        <button
+          type="button"
+          className="brand-link"
+          onClick={() => {
+            onTabChange("sources");
+            onQueryChange("");
+          }}
+        >
+          <div className="brand-icon">
+            <Tv size={19} />
+          </div>
+          <div className="brand-text">
+            <h1>IPTV Studio</h1>
+            <span className="brand-sub">{totalChannels} señales activas</span>
+          </div>
+        </button>
+
+        <nav className="dplus-nav" aria-label="Navegación principal">
+          <button
+            type="button"
+            className={`dplus-nav-item ${activeTab === "sources" ? "active" : ""}`}
+            onClick={() => onTabChange("sources")}
+          >
+            <Home size={16} />
+            <span>Inicio</span>
+          </button>
+          <button
+            type="button"
+            className={`dplus-nav-item ${activeTab === "m3u" ? "active" : ""}`}
+            onClick={() => onTabChange("m3u")}
+          >
+            <PlusCircle size={16} />
+            <span>Agregar M3U</span>
+          </button>
+          <button
+            type="button"
+            className={`dplus-nav-item ${activeTab === "xtream" ? "active" : ""}`}
+            onClick={() => onTabChange("xtream")}
+          >
+            <Radio size={16} />
+            <span>Xtream</span>
+          </button>
+        </nav>
       </div>
 
-      <nav className="segmented-tabs" aria-label="Modos de fuente">
-        <button
-          type="button"
-          className={`seg-btn ${activeTab === "sources" ? "active" : ""}`}
-          onClick={() => onTabChange("sources")}
-        >
-          <Layers size={15} />
-          <span>Listas</span>
-        </button>
-        <button
-          type="button"
-          className={`seg-btn ${activeTab === "m3u" ? "active" : ""}`}
-          onClick={() => onTabChange("m3u")}
-        >
-          <PlusCircle size={15} />
-          <span>Agregar M3U</span>
-        </button>
-        <button
-          type="button"
-          className={`seg-btn ${activeTab === "xtream" ? "active" : ""}`}
-          onClick={() => onTabChange("xtream")}
-        >
-          <Radio size={15} />
-          <span>Xtream</span>
-        </button>
-      </nav>
+      <div className="dplus-header-right">
+        <div className="dplus-search">
+          <Search size={15} className="search-icon" />
+          <input
+            type="text"
+            placeholder="Buscar canal, deporte o serie..."
+            value={query}
+            onChange={(e) => onQueryChange(e.target.value)}
+          />
+          {query && (
+            <button
+              type="button"
+              className="clear-btn"
+              onClick={() => onQueryChange("")}
+              aria-label="Limpiar búsqueda"
+            >
+              <X size={15} />
+            </button>
+          )}
+        </div>
 
-      <div className="topbar-actions">
         <button
           type="button"
-          className={`icon-pill ${theaterMode ? "active" : ""}`}
-          onClick={onToggleTheater}
-          title={theaterMode ? "Salir de modo cine" : "Modo cine (ocultar barra lateral)"}
+          className={`hd-pill ${hdOnly ? "active" : ""}`}
+          onClick={() => onHdOnlyChange(!hdOnly)}
+          title="Filtrar solo canales HD (720p / 1080p / 4K)"
         >
-          {theaterMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
-          <span>{theaterMode ? "Salir cine" : "Modo cine"}</span>
+          <Sparkles size={14} />
+          <span>HD</span>
         </button>
       </div>
     </header>

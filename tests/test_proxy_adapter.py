@@ -3,7 +3,7 @@ import unittest
 import httpx
 
 from backend.adapters.outbound.httpx_stream_proxy import VLC_UA, HttpxStreamProxy
-from backend.domain.exceptions import UpstreamError
+from backend.domain.exceptions import UpstreamError, ValidationError
 from backend.ports.gateways import ProxiedManifest
 
 
@@ -44,6 +44,18 @@ class TestHttpxStreamProxyFallback(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(UpstreamError) as ctx:
             await proxy.fetch_upstream("https://blocked.test/live.m3u8")
         self.assertIn("403", str(ctx.exception))
+        await proxy.aclose()
+
+    async def test_blocks_ssrf_redirect_to_private_ip(self):
+        def handler(request: httpx.Request) -> httpx.Response:
+            if "public.test" in str(request.url):
+                return httpx.Response(302, headers={"location": "http://127.0.0.1:8000/secret"})
+            return httpx.Response(200, text="secret")
+
+        proxy = HttpxStreamProxy(transport=httpx.MockTransport(handler))
+        with self.assertRaises(ValidationError):
+            await proxy.fetch_upstream("https://public.test/stream.m3u8")
+        await proxy.aclose()
 
 
 if __name__ == "__main__":

@@ -20,11 +20,11 @@ class XtreamService:
             server, username, password, content_type
         )
         self._state.set_current_channels(channels, "")
-        groups = sorted({c.group or "Sin categoría" for c in channels})
+        sorted_channels = self._state.get_current_channels()
         return {
-            "total": len(channels),
-            "groups": groups,
-            "items": [c.to_dict() for c in channels[:250]],
+            "total": len(sorted_channels),
+            "groups": self._state.get_current_groups(),
+            "items": [c.to_dict() for c in sorted_channels[:250]],
         }
 
     async def get_series_details(

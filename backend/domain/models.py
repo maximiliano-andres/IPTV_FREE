@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 
 
 @dataclass(slots=True)
@@ -14,7 +14,17 @@ class Channel:
     kind: str = "live"  # live | vod | series
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {
+            "id": self.id,
+            "name": self.name,
+            "url": self.url,
+            "group": self.group,
+            "logo": self.logo,
+            "tvg_id": self.tvg_id,
+            "referer": self.referer,
+            "user_agent": self.user_agent,
+            "kind": self.kind,
+        }
 
 
 @dataclass(slots=True)
@@ -28,9 +38,16 @@ class PlaylistSource:
     custom: bool = False
 
     def to_dict(self) -> dict:
-        data = asdict(self)
-        if self.kind != "local":
-            data.pop("path", None)
+        data: dict = {
+            "id": self.id,
+            "name": self.name,
+            "category": self.category,
+            "kind": self.kind,
+            "url": self.url,
+            "custom": self.custom,
+        }
+        if self.kind == "local":
+            data["path"] = self.path
         return data
 
     @classmethod
@@ -54,7 +71,12 @@ class Episode:
     url: str
 
     def to_dict(self) -> dict:
-        return asdict(self)
+        return {
+            "id": self.id,
+            "episode_num": self.episode_num,
+            "title": self.title,
+            "url": self.url,
+        }
 
 
 @dataclass(slots=True)

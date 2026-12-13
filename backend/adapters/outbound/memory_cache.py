@@ -1,12 +1,18 @@
+from bisect import insort
+
 from backend.domain.models import Channel
 from backend.domain.rules import DEMO_PLAYLIST, parse_m3u
 
 
+def _alpha_key(channel: Channel) -> tuple[str, str]:
+    return (channel.name.casefold(), channel.url)
+
+
 class InMemoryChannelState:
-    """Adaptador de salida: mantiene canales activos y caché por fuente en memoria."""
+    """Adaptador de salida: mantiene canales activos ordenados alfabéticamente y caché en memoria."""
 
     def __init__(self) -> None:
-        initial = parse_m3u(DEMO_PLAYLIST)
+        initial = sorted(parse_m3u(DEMO_PLAYLIST), key=_alpha_key)
         self._current_channels: list[Channel] = initial
         self._current_groups: list[str] = sorted(
             {c.group or "Sin categoría" for c in initial}
@@ -23,14 +29,14 @@ class InMemoryChannelState:
     def set_current_channels(
         self, channels: list[Channel], active_source_id: str = ""
     ) -> None:
-        self._current_channels = list(channels)
+        self._current_channels = sorted(channels, key=_alpha_key)
         self._current_groups = sorted(
             {c.group or "Sin categoría" for c in self._current_channels}
         )
         self._active_source_id = active_source_id
 
     def append_current_channel(self, channel: Channel) -> None:
-        self._current_channels.append(channel)
+        insort(self._current_channels, channel, key=_alpha_key)
         grp = channel.group or "Sin categoría"
         if grp not in self._current_groups:
             self._current_groups = sorted([*self._current_groups, grp])
@@ -50,7 +56,7 @@ class InMemoryChannelState:
         return self._cache.get(source_id)
 
     def set_cached(self, source_id: str, channels: list[Channel]) -> None:
-        self._cache[source_id] = channels
+        self._cache[source_id] = sorted(channels, key=_alpha_key)
 
     def invalidate_cache(self, source_id: str) -> None:
         self._cache.pop(source_id, None)
