@@ -1,0 +1,40 @@
+from backend.domain.models import Channel
+from backend.domain.rules import DEMO_PLAYLIST, parse_m3u
+
+
+class InMemoryChannelState:
+    """Adaptador de salida: mantiene canales activos y caché por fuente en memoria."""
+
+    def __init__(self) -> None:
+        initial = parse_m3u(DEMO_PLAYLIST)
+        self._current_channels: list[Channel] = initial
+        self._current_groups: list[str] = sorted(
+            {c.group or "Sin categoría" for c in initial}
+        )
+        self._active_source_id: str = ""
+        self._cache: dict[str, list[Channel]] = {}
+
+    def get_current_channels(self) -> list[Channel]:
+        return self._current_channels
+
+    def get_current_groups(self) -> list[str]:
+        return self._current_groups
+
+    def set_current_channels(
+        self, channels: list[Channel], active_source_id: str = ""
+    ) -> None:
+        self._current_channels = channels
+        self._current_groups = sorted({c.group or "Sin categoría" for c in channels})
+        self._active_source_id = active_source_id
+
+    def get_active_source_id(self) -> str:
+        return self._active_source_id
+
+    def get_cached(self, source_id: str) -> list[Channel] | None:
+        return self._cache.get(source_id)
+
+    def set_cached(self, source_id: str, channels: list[Channel]) -> None:
+        self._cache[source_id] = channels
+
+    def invalidate_cache(self, source_id: str) -> None:
+        self._cache.pop(source_id, None)
