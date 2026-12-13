@@ -13,6 +13,7 @@ from backend.adapters.inbound.proxy_router import build_proxy_router
 from backend.adapters.inbound.sources_router import build_sources_router
 from backend.adapters.inbound.xtream_router import build_xtream_router
 from backend.adapters.outbound.http_playlist_fetcher import HttpPlaylistFetcher
+from backend.adapters.outbound.httpx_channel_validator import HttpxChannelValidator
 from backend.adapters.outbound.httpx_stream_proxy import HttpxStreamProxy
 from backend.adapters.outbound.httpx_xtream_gateway import HttpxXtreamGateway
 from backend.adapters.outbound.json_source_repo import JsonSourceRepository
@@ -57,17 +58,23 @@ def create_app(
     playlist_fetcher = HttpPlaylistFetcher(base_dir=base_dir)
     xtream_gateway = HttpxXtreamGateway()
     stream_proxy = HttpxStreamProxy()
+    channel_validator = HttpxChannelValidator()
 
     playlist_service = PlaylistService(
         source_repo=source_repo,
         channel_state=channel_state,
         playlist_fetcher=playlist_fetcher,
+        channel_validator=channel_validator,
     )
     xtream_service = XtreamService(
         xtream_gateway=xtream_gateway,
         channel_state=channel_state,
     )
-    proxy_service = ProxyService(stream_proxy=stream_proxy)
+    proxy_service = ProxyService(
+        stream_proxy=stream_proxy,
+        channel_validator=channel_validator,
+        channel_state=channel_state,
+    )
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -75,6 +82,7 @@ def create_app(
         try:
             yield
         finally:
+            await channel_validator.aclose()
             await stream_proxy.aclose()
 
     application = FastAPI(

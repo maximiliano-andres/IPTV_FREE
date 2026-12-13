@@ -23,9 +23,25 @@ class InMemoryChannelState:
     def set_current_channels(
         self, channels: list[Channel], active_source_id: str = ""
     ) -> None:
-        self._current_channels = channels
-        self._current_groups = sorted({c.group or "Sin categoría" for c in channels})
+        self._current_channels = list(channels)
+        self._current_groups = sorted(
+            {c.group or "Sin categoría" for c in self._current_channels}
+        )
         self._active_source_id = active_source_id
+
+    def append_current_channel(self, channel: Channel) -> None:
+        self._current_channels.append(channel)
+        grp = channel.group or "Sin categoría"
+        if grp not in self._current_groups:
+            self._current_groups = sorted([*self._current_groups, grp])
+
+    def remove_channel_by_url(self, url: str) -> None:
+        before = len(self._current_channels)
+        self._current_channels = [c for c in self._current_channels if c.url != url]
+        if len(self._current_channels) != before:
+            self._current_groups = sorted(
+                {c.group or "Sin categoría" for c in self._current_channels}
+            )
 
     def get_active_source_id(self) -> str:
         return self._active_source_id

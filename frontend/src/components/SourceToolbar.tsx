@@ -88,21 +88,21 @@ export function SourceToolbar({
             <span>Actualizar</span>
           </button>
 
+          <button type="button" className="btn-ghost" onClick={onLoadDemo}>
+            <Sparkles size={14} />
+            <span>Demo</span>
+          </button>
+
           {activeSource?.custom && (
             <button
               type="button"
-              className="btn-danger"
+              className="btn-danger push-right"
               onClick={() => onDeleteSource(activeSource.id)}
             >
               <Trash2 size={14} />
               <span>Eliminar</span>
             </button>
           )}
-
-          <button type="button" className="btn-ghost" onClick={onLoadDemo}>
-            <Sparkles size={14} />
-            <span>Demo</span>
-          </button>
         </div>
       )}
 

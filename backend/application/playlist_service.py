@@ -11,22 +11,68 @@ from backend.domain.rules import (
     parse_m3u,
     validate_http_url,
 )
-from backend.ports.gateways import PlaylistFetcherPort
+from backend.ports.gateways import ChannelValidatorPort, PlaylistFetcherPort
 from backend.ports.repositories import ChannelStatePort, SourceRepositoryPort
 
 
 class PlaylistService:
-    """Casos de uso de gestión de fuentes IPTV, listas M3U y búsqueda de canales."""
+    """Casos de uso de gestión de fuentes IPTV, listas M3U, validación interna y búsqueda."""
 
     def __init__(
         self,
         source_repo: SourceRepositoryPort,
         channel_state: ChannelStatePort,
         playlist_fetcher: PlaylistFetcherPort,
+        channel_validator: ChannelValidatorPort | None = None,
     ) -> None:
         self._sources = source_repo
         self._state = channel_state
         self._fetcher = playlist_fetcher
+        self._validator = channel_validator
+        self._scan_generation = 0
+
+    def _publish_channels(
+        self,
+        channels: list[Channel],
+        active_source_id: str = "",
+        *,
+        verify_in_background: bool = False,
+    ) -> int:
+        self._scan_generation += 1
+        current_gen = self._scan_generation
+
+        if self._validator is None:
+            self._state.set_current_channels(channels, active_source_id)
+            return len(channels)
+
+        self._validator.cancel_background()
+
+        if not verify_in_background:
+            visible = [c for c in channels if self._validator.is_known_alive(c.url) is not False]
+            self._state.set_current_channels(visible, active_source_id)
+            return len(visible)
+
+        # Validación interna progresiva: muestra los ya verificados al instante y filtra el resto en background
+        known_alive: list[Channel] = []
+        to_probe: list[Channel] = []
+        for ch in channels:
+            status = self._validator.is_known_alive(ch.url)
+            if status is True:
+                known_alive.append(ch)
+            elif status is None:
+                to_probe.append(ch)
+
+        self._state.set_current_channels(known_alive, active_source_id)
+
+        if to_probe:
+
+            def _on_alive(valid_ch: Channel) -> None:
+                if self._scan_generation == current_gen:
+                    self._state.append_current_channel(valid_ch)
+
+            self._validator.schedule_validation(to_probe, on_alive=_on_alive)
+
+        return len(known_alive)
 
     async def _load_source_channels(
         self, source: PlaylistSource, force: bool = False
@@ -52,14 +98,16 @@ class PlaylistService:
             src = sources[0]
 
         if not src:
-            self._state.set_current_channels(parse_m3u(DEMO_PLAYLIST), "")
+            self._publish_channels(parse_m3u(DEMO_PLAYLIST), "", verify_in_background=False)
             return
 
         try:
             channels = await self._load_source_channels(src)
-            self._state.set_current_channels(channels, src.id)
+            self._publish_channels(
+                channels, src.id, verify_in_background=(src.kind == "url")
+            )
         except (DomainError, OSError):
-            self._state.set_current_channels(parse_m3u(DEMO_PLAYLIST), "")
+            self._publish_channels(parse_m3u(DEMO_PLAYLIST), "", verify_in_background=False)
 
     def list_sources(self) -> dict:
         cfg_active_id, sources = self._sources.list_all()
@@ -75,10 +123,12 @@ class PlaylistService:
             raise NotFoundError("Fuente no encontrada.")
 
         channels = await self._load_source_channels(src, force=force)
-        self._state.set_current_channels(channels, src.id)
+        visible_now = self._publish_channels(
+            channels, src.id, verify_in_background=(src.kind == "url")
+        )
         self._sources.set_active(src.id)
         return {
-            "total": len(channels),
+            "total": visible_now if src.kind == "url" and self._validator else len(channels),
             "source": src.to_dict(),
             "message": f"Conectado a: {src.name}",
         }
@@ -98,9 +148,9 @@ class PlaylistService:
 
         new_src = self._sources.add_custom(name=name, url=url, category=category)
         self._state.set_cached(new_src.id, channels)
-        self._state.set_current_channels(channels, new_src.id)
+        visible_now = self._publish_channels(channels, new_src.id, verify_in_background=True)
         return {
-            "total": len(channels),
+            "total": visible_now if self._validator else len(channels),
             "source": new_src.to_dict(),
             "message": f"Fuente guardada y conectada: {new_src.name}",
         }
@@ -118,7 +168,7 @@ class PlaylistService:
 
     def load_demo(self) -> dict:
         channels = parse_m3u(DEMO_PLAYLIST)
-        self._state.set_current_channels(channels, "")
+        self._publish_channels(channels, "", verify_in_background=False)
         return {"total": len(channels), "message": "Lista demo cargada"}
 
     async def load_from_url(self, url: str) -> dict:
@@ -127,19 +177,20 @@ class PlaylistService:
         raw_text = await self._fetcher.fetch_text(ad_hoc)
         channels = parse_m3u(raw_text)
         if not channels:
-            raise EmptyPlaylistError(
-                "No se encontraron canales válidos en la lista M3U."
-            )
+            raise EmptyPlaylistError("No se encontraron canales válidos en la lista M3U.")
 
-        self._state.set_current_channels(channels, "")
-        return {"total": len(channels), "message": "Lista M3U cargada correctamente"}
+        visible_now = self._publish_channels(channels, "", verify_in_background=True)
+        return {
+            "total": visible_now if self._validator else len(channels),
+            "message": "Lista M3U cargada correctamente",
+        }
 
     def load_from_text(self, text: str, filename: str = "archivo.m3u") -> dict:
         channels = parse_m3u(text)
         if not channels:
             raise EmptyPlaylistError("El archivo no contiene canales M3U válidos.")
 
-        self._state.set_current_channels(channels, "")
+        self._publish_channels(channels, "", verify_in_background=False)
         return {"total": len(channels), "message": f"Archivo '{filename}' cargado"}
 
     def list_channels(
@@ -166,4 +217,5 @@ class PlaylistService:
             "groups": groups,
             "items": [c.to_dict() for c in filtered[:limit]],
             "active_source_id": self._state.get_active_source_id(),
+            "validating": self._validator.is_validating() if self._validator else False,
         }

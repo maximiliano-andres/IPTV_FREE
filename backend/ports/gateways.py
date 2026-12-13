@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Protocol
 
@@ -44,3 +44,23 @@ class StreamProxyPort(Protocol):
     async def fetch_upstream(
         self, url: str, referer: str = "", ua: str = "", range_header: str = ""
     ) -> ProxiedManifest | ProxiedStream: ...
+
+
+class ChannelValidatorPort(Protocol):
+    """Puerto interno para validar en segundo plano qué canales son realmente reproducibles."""
+
+    def is_validating(self) -> bool: ...
+
+    def is_known_alive(self, url: str) -> bool | None: ...
+
+    def mark_dead(self, url: str) -> None: ...
+
+    def cancel_background(self) -> None: ...
+
+    def schedule_validation(
+        self, channels: list[Channel], on_alive: Callable[[Channel], None]
+    ) -> None: ...
+
+    async def validate_one(self, channel: Channel) -> bool: ...
+
+    async def aclose(self) -> None: ...

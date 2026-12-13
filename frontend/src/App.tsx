@@ -24,6 +24,7 @@ export default function App() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [totalChannels, setTotalChannels] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
+  const [isValidatingBg, setIsValidatingBg] = useState(false);
 
   const [query, setQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("");
@@ -50,6 +51,7 @@ export default function App() {
       setChannels(data.items);
       setTotalChannels(data.total);
       setGroups(data.groups);
+      setIsValidatingBg(Boolean(data.validating));
     },
     [query, selectedGroup, hdOnly]
   );
@@ -81,6 +83,15 @@ export default function App() {
       active = false;
     };
   }, []);
+
+  // Sincronización silenciosa mientras el validador interno filtra canales en segundo plano
+  useEffect(() => {
+    if (!isValidatingBg) return;
+    const interval = setInterval(() => {
+      refreshChannels().catch(() => {});
+    }, 2000);
+    return () => clearInterval(interval);
+  }, [isValidatingBg, refreshChannels]);
 
   // Debounce de búsqueda y filtros (evita doble fetch en el montaje inicial)
   useEffect(() => {
@@ -237,6 +248,35 @@ export default function App() {
     });
   }, []);
 
+  const stepChannel = useCallback(
+    (delta: number) => {
+      if (channels.length === 0) return;
+      const idx = channels.findIndex((c) => c.id === activeChannelId);
+      const nextIdx = idx < 0 ? 0 : (idx + delta + channels.length) % channels.length;
+      void handleSelectChannel(channels[nextIdx]);
+    },
+    [channels, activeChannelId, handleSelectChannel]
+  );
+
+  // Atajos de teclado (Ley de Fitts: distancia D = 0)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      if (e.key === "t" || e.key === "T") {
+        setTheaterMode((v) => !v);
+      } else if (e.key === "[" || e.key === "PageUp") {
+        e.preventDefault();
+        stepChannel(-1);
+      } else if (e.key === "]" || e.key === "PageDown") {
+        e.preventDefault();
+        stepChannel(1);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [stepChannel]);
+
   return (
     <div className="app-shell">
       <div className="ambient-aurora" aria-hidden="true" />
@@ -288,6 +328,11 @@ export default function App() {
             quickPicks={channels}
             onQuickPlay={handleSelectChannel}
             globalNotice={globalNotice}
+            canStepChannel={channels.length > 0}
+            onPrevChannel={() => stepChannel(-1)}
+            onNextChannel={() => stepChannel(1)}
+            theaterMode={theaterMode}
+            onToggleTheater={() => setTheaterMode((v) => !v)}
           />
 
           <SeriesPanel

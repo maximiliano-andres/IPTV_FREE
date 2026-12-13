@@ -138,12 +138,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 14px;
+  min-height: 38px;
+  padding: 8px 16px;
   border-radius: 999px;
   border: none;
   background: transparent;
   color: var(--text-soft);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -163,12 +164,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  min-height: 40px;
+  padding: 8px 14px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-soft);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -207,12 +209,13 @@ body {
 
 .glass-input,
 .glass-select {
+  min-height: 40px;
   background: rgba(255, 255, 255, 0.045);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   padding: 8px 12px;
-  font-size: 0.85rem;
+  font-size: 0.86rem;
   outline: none;
   transition: border-color 0.16s, background 0.16s;
 }
@@ -251,13 +254,18 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
+  min-height: 40px;
+  padding: 8px 16px;
   border-radius: var(--radius-sm);
-  font-size: 0.83rem;
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
   transition: all 0.16s ease;
+}
+
+.push-right {
+  margin-left: auto;
 }
 
 .btn-primary {
@@ -362,12 +370,13 @@ body {
 
 .search-box input {
   width: 100%;
-  padding: 9px 32px 9px 34px;
+  min-height: 40px;
+  padding: 9px 40px 9px 36px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.045);
   color: var(--text);
-  font-size: 0.85rem;
+  font-size: 0.86rem;
   outline: none;
 }
 
@@ -378,13 +387,22 @@ body {
 
 .clear-btn {
   position: absolute;
-  right: 10px;
+  right: 4px;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
   background: transparent;
   border: none;
-  color: var(--text-dim);
+  color: var(--text-soft);
   cursor: pointer;
   display: grid;
   place-items: center;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.clear-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: #fff;
 }
 
 .filter-row {
@@ -397,12 +415,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 8px 12px;
+  min-height: 40px;
+  padding: 8px 14px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-soft);
-  font-size: 0.8rem;
+  font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -427,7 +446,7 @@ body {
   list-style: none;
   flex: 1;
   overflow-y: auto;
-  padding: 8px;
+  padding: 8px 8px 8px 0;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -446,9 +465,10 @@ body {
   display: flex;
   align-items: center;
   gap: 11px;
-  padding: 9px 10px;
-  border-radius: var(--radius-md);
+  padding: 10px 12px 10px 14px;
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
   border: 1px solid transparent;
+  border-left: none;
   cursor: pointer;
   content-visibility: auto;
   contain-intrinsic-size: 56px;
@@ -673,12 +693,13 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
+  min-height: 40px;
+  padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid var(--border-strong);
   background: rgba(255, 255, 255, 0.05);
   color: var(--text);
-  font-size: 0.82rem;
+  font-size: 0.84rem;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.18s ease;
@@ -750,12 +771,55 @@ body {
   color: #fda4af;
 }
 
+.np-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.np-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.btn-icon-sq {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.btn-icon-sq:hover:not(:disabled),
+.btn-icon-sq.active {
+  background: rgba(99, 102, 241, 0.25);
+  border-color: rgba(99, 102, 241, 0.6);
+  color: #fff;
+}
+
+.btn-icon-sq:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
 /* Proxy Switch */
 .proxy-switch {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.82rem;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.035);
+  font-size: 0.83rem;
   color: var(--text-soft);
   cursor: pointer;
   user-select: none;
@@ -830,12 +894,14 @@ body {
 }
 
 .season-pill {
-  padding: 5px 12px;
+  min-height: 38px;
+  padding: 8px 16px;
   border-radius: 999px;
   border: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.04);
   color: var(--text-soft);
-  font-size: 0.78rem;
+  font-size: 0.82rem;
+  font-weight: 500;
   cursor: pointer;
 }
 

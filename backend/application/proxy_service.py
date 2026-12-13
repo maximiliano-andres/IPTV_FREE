@@ -1,12 +1,25 @@
 from backend.domain.rules import rewrite_m3u8, validate_http_url
-from backend.ports.gateways import ProxiedManifest, ProxiedStream, StreamProxyPort
+from backend.ports.gateways import (
+    ChannelValidatorPort,
+    ProxiedManifest,
+    ProxiedStream,
+    StreamProxyPort,
+)
+from backend.ports.repositories import ChannelStatePort
 
 
 class ProxyService:
     """Caso de uso de proxy de streams HLS/MP4 y reescritura de manifiestos .m3u8."""
 
-    def __init__(self, stream_proxy: StreamProxyPort) -> None:
+    def __init__(
+        self,
+        stream_proxy: StreamProxyPort,
+        channel_validator: ChannelValidatorPort | None = None,
+        channel_state: ChannelStatePort | None = None,
+    ) -> None:
         self._proxy = stream_proxy
+        self._validator = channel_validator
+        self._state = channel_state
 
     async def proxy(
         self, url: str, referer: str = "", ua: str = "", range_header: str = ""

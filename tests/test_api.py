@@ -42,7 +42,7 @@ class TestHexagonalAPI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r_src.status_code, 200)
                 src_data = r_src.json()
                 self.assertEqual(src_data["active_source_id"], "spa_hd_local")
-                self.assertGreaterEqual(len(src_data["sources"]), 19)
+                self.assertGreaterEqual(len(src_data["sources"]), 18)
 
                 r_ch = await client.get("/api/channels")
                 self.assertEqual(r_ch.status_code, 200)

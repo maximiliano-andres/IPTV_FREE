@@ -30,6 +30,7 @@ export interface ChannelsResponse {
   groups: string[];
   items: Channel[];
   active_source_id: string;
+  validating?: boolean;
 }
 
 export interface Episode {
