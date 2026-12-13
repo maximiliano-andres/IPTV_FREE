@@ -13,7 +13,7 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 [![Granian](https://img.shields.io/badge/Granian-Rust_ASGI-DEA584?style=for-the-badge&logo=rust&logoColor=black)](https://github.com/emmett-framework/granian)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 
-[![Pruebas](https://img.shields.io/badge/tests-19%20passing-10b981?style=flat-square)](#-calidad-y-pruebas)
+[![Pruebas](https://img.shields.io/badge/tests-21%20passing-10b981?style=flat-square)](#-calidad-y-pruebas)
 [![Ruff](https://img.shields.io/badge/lint-ruff%200%20errors-6366f1?style=flat-square)](#-calidad-y-pruebas)
 [![Pyright](https://img.shields.io/badge/types-pyright%200%20errors-3178c6?style=flat-square)](#-calidad-y-pruebas)
 [![HLS.js](https://img.shields.io/badge/streaming-HLS.js%201.5-06b6d4?style=flat-square)](#-tecnología)
@@ -373,14 +373,14 @@ Pega `http://127.0.0.1:8000/playlist.m3u` en VLC (*Abrir ubicación de red*) par
 
 ## ✅ Calidad y pruebas
 
-El proyecto cuenta con **19 pruebas automatizadas** (dominio, casos de uso con adaptadores simulados, proxy con fallback, validador de canales, repositorio JSON, guardias anti-SSRF y endpoints FastAPI), además de verificación de tipos y linter:
+El proyecto cuenta con **21 pruebas automatizadas** (dominio, casos de uso con adaptadores simulados, proxy con fallback, validador de canales, repositorio JSON, guardias anti-SSRF y endpoints FastAPI), además de verificación de tipos y linter:
 
 ```bash
-# Ejecutar toda la verificación (build React + Ruff + Pyright + 19 tests)
+# Ejecutar toda la verificación (build React + Ruff + Pyright + 21 tests)
 make check
 
 # O de forma individual:
-uv run python -m unittest discover -s tests -v   # 19 tests unitarios e integración
+uv run python -m unittest discover -s tests -v   # 21 tests unitarios e integración
 uv run ruff check .                               # Linter Python (0 errores)
 uv run pyright .                                  # Tipado estático Python (0 errores)
 npm --prefix frontend run build                   # Tipado TypeScript + bundle React/SWC
@@ -395,7 +395,7 @@ npm --prefix frontend run build                   # Tipado TypeScript + bundle R
 ├── frontend/             # Interfaz React 19 + TypeScript + Vite/SWC (componentes, hooks y estilos)
 ├── playlists/            # Configuración persistente (sources.json) y listas HD verificadas (.m3u)
 ├── scripts/              # Utilidad CLI para filtrar y regenerar listas HD verificadas (3 saltos)
-├── tests/                # Suite de 19 pruebas unitarias y de integración del backend
+├── tests/                # Suite de 21 pruebas unitarias y de integración del backend
 ├── Dockerfile            # Build multi-stage (Node 22 + uv + Granian Rust ASGI)
 ├── docker-compose.yml    # Despliegue local con volumen persistente y límites de recursos
 ├── Makefile              # Atajos de desarrollo, build, verificación y Docker
@@ -452,8 +452,9 @@ Las señales públicas de TV abierta cambian de URL, caducan sus tokens o tienen
 
 <div align="center">
 
-**Desarrollado por [Tu Nombre / Usuario de GitHub](https://github.com/tu-usuario)**
+**Desarrollado por Maximiliano Andres**
 
 *Arquitectura Hexagonal · Backend Asíncrono en Python & Rust (FastAPI, Granian, orjson) · Frontend React 19 & TypeScript · Streaming HLS · Docker Multi-Stage*
 
 </div>
+.

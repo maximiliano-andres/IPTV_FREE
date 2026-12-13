@@ -57,6 +57,26 @@ class TestHttpxStreamProxyFallback(unittest.IsolatedAsyncioTestCase):
             await proxy.fetch_upstream("https://public.test/stream.m3u8")
         await proxy.aclose()
 
+    async def test_retries_transient_503_silently(self):
+        attempts = 0
+
+        def handler(_request: httpx.Request) -> httpx.Response:
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                return httpx.Response(503, text="Temporarily Unavailable")
+            return httpx.Response(
+                200,
+                text="#EXTM3U\nseg1.ts\n",
+                headers={"content-type": "application/vnd.apple.mpegurl"},
+            )
+
+        proxy = HttpxStreamProxy(transport=httpx.MockTransport(handler))
+        res = await proxy.fetch_upstream("https://flaky.test/live.m3u8")
+        self.assertIsInstance(res, ProxiedManifest)
+        self.assertEqual(attempts, 2)
+        await proxy.aclose()
+
 
 if __name__ == "__main__":
     unittest.main()

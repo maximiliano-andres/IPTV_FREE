@@ -117,6 +117,19 @@ https://cdn.test/live/ch1.m3u8
             ("ar", "Árabe"),
         )
 
+    def test_parse_m3u_groups_duplicate_channels_as_backup_mirrors(self):
+        raw = (
+            "#EXTM3U\n"
+            '#EXTINF:-1 group-title="Sports",Claro Sports (1080p)\n'
+            "https://cdn1.test/claro.m3u8\n"
+            '#EXTINF:-1 group-title="Sports",Claro Sports (1080p)\n'
+            "https://cdn2.test/claro.m3u8\n"
+        )
+        channels = parse_m3u(raw)
+        self.assertEqual(len(channels), 1)
+        self.assertEqual(channels[0].url, "https://cdn1.test/claro.m3u8")
+        self.assertEqual(channels[0].backup_urls, ["https://cdn2.test/claro.m3u8"])
+
 
 if __name__ == "__main__":
     unittest.main()

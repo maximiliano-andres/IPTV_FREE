@@ -258,8 +258,9 @@ def normalize_server_url(server: str) -> str:
 
 
 def parse_m3u(content: str, default_lang_code: str = "") -> list[Channel]:
-    """Parsea el texto de una lista M3U/M3U8 (incluyendo #EXTVLCOPT e idioma) en entidades Channel."""
+    """Parsea el texto de una lista M3U/M3U8 (incluyendo #EXTVLCOPT, idioma y mirrors)."""
     channels: list[Channel] = []
+    by_identity: dict[tuple[str, str], Channel] = {}
     current_meta: dict[str, str] | None = None
     pending_referer = ""
     pending_ua = ""
@@ -301,15 +302,20 @@ def parse_m3u(content: str, default_lang_code: str = "") -> list[Channel]:
                 "tvg_language": "",
                 "tvg_country": "",
             }
-            lang_code, lang_label = detect_channel_language(
-                name=meta["name"],
-                tvg_id=meta["tvg_id"],
-                tvg_language=meta["tvg_language"],
-                tvg_country=meta["tvg_country"],
-                default_lang_code=default_lang_code,
-            )
-            channels.append(
-                Channel(
+            identity = (meta["name"].casefold(), meta["group"].casefold())
+            existing = by_identity.get(identity)
+            if existing is not None:
+                if line != existing.url and line not in existing.backup_urls:
+                    existing.backup_urls.append(line)
+            else:
+                lang_code, lang_label = detect_channel_language(
+                    name=meta["name"],
+                    tvg_id=meta["tvg_id"],
+                    tvg_language=meta["tvg_language"],
+                    tvg_country=meta["tvg_country"],
+                    default_lang_code=default_lang_code,
+                )
+                ch = Channel(
                     id=len(channels) + 1,
                     name=meta["name"],
                     url=line,
@@ -321,7 +327,8 @@ def parse_m3u(content: str, default_lang_code: str = "") -> list[Channel]:
                     language=lang_label,
                     language_code=lang_code,
                 )
-            )
+                channels.append(ch)
+                by_identity[identity] = ch
             current_meta = None
             pending_referer = ""
             pending_ua = ""

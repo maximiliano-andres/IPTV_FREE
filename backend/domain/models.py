@@ -14,6 +14,7 @@ class Channel:
     kind: str = "live"  # live | vod | series
     language: str = ""
     language_code: str = ""
+    backup_urls: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return {
@@ -28,6 +29,7 @@ class Channel:
             "kind": self.kind,
             "language": self.language,
             "language_code": self.language_code,
+            "backup_urls": self.backup_urls,
         }
 
 

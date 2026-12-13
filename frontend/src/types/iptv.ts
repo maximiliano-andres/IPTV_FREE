@@ -10,6 +10,7 @@ export interface Channel {
   kind?: "live" | "vod" | "series";
   language?: string;
   language_code?: string;
+  backup_urls?: string[];
 }
 
 export interface PlaylistSource {
@@ -55,6 +56,7 @@ export type PlayerStatusKind = "idle" | "loading" | "playing" | "error";
 export interface PlaybackRequest {
   title: string;
   url: string;
+  backup_urls?: string[];
   referer?: string;
   user_agent?: string;
 }

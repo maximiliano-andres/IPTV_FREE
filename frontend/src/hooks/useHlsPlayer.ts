@@ -21,8 +21,10 @@ const MAX_MEDIA_RECOVERIES = 3;
 const MAX_NETWORK_RECOVERIES = 2;
 const MAX_WATCHDOG_RECOVERIES = 2;
 const WATCHDOG_INTERVAL_MS = 3000;
-const WATCHDOG_STALL_TICKS = 4; // 4 * 3s = 12 segundos congelado
+const WATCHDOG_STALL_TICKS = 4; // 12 s congelado
 const AUDIO_PREFS_KEY = "iptv_studio_audio_v1";
+const ROUTE_CACHE_KEY = "iptv_studio_route_v1";
+const MAX_ROUTE_HOSTS = 300;
 
 let cachedHlsCtor: typeof HlsType | null = null;
 async function loadHls(): Promise<typeof HlsType> {
@@ -31,6 +33,46 @@ async function loadHls(): Promise<typeof HlsType> {
     cachedHlsCtor = mod.default;
   }
   return cachedHlsCtor;
+}
+
+function getHostname(url: string): string {
+  try {
+    return new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function readPreferredRoute(url: string): "proxy" | "direct" | null {
+  const host = getHostname(url);
+  if (!host) return null;
+  try {
+    const raw = window.localStorage.getItem(ROUTE_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, "proxy" | "direct">;
+    return map[host] || null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPreferredRoute(url: string, mode: "proxy" | "direct"): void {
+  const host = getHostname(url);
+  if (!host) return;
+  try {
+    const raw = window.localStorage.getItem(ROUTE_CACHE_KEY);
+    const map: Record<string, "proxy" | "direct"> = raw ? JSON.parse(raw) : {};
+    delete map[host];
+    map[host] = mode;
+    const keys = Object.keys(map);
+    while (keys.length > MAX_ROUTE_HOSTS) {
+      const oldest = keys.shift();
+      if (oldest) delete map[oldest];
+    }
+    window.localStorage.setItem(ROUTE_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignorar errores de storage
+  }
 }
 
 function restoreAudioPrefs(video: HTMLVideoElement): void {
@@ -85,6 +127,7 @@ export function useHlsPlayer(
     const video = videoRef.current;
     if (!video || !playback) return;
 
+    const mirrorUrls = [playback.url, ...(playback.backup_urls || [])].filter(Boolean);
     let cancelled = false;
     let watchdogTimer: number | null = null;
     let lastVideoTime = -1;
@@ -113,7 +156,7 @@ export function useHlsPlayer(
       video.load();
     };
 
-    const startWatchdog = (tryProxy: boolean) => {
+    const startWatchdog = (mirrorIdx: number, tryProxy: boolean) => {
       stopWatchdog();
       lastVideoTime = video.currentTime;
       stalledTicks = 0;
@@ -126,19 +169,24 @@ export function useHlsPlayer(
         }
         if (Math.abs(video.currentTime - lastVideoTime) < 0.05) {
           stalledTicks += 1;
-          if (stalledTicks >= WATCHDOG_STALL_TICKS && watchdogRecoveries < MAX_WATCHDOG_RECOVERIES) {
-            watchdogRecoveries += 1;
+          if (stalledTicks >= WATCHDOG_STALL_TICKS) {
             stalledTicks = 0;
-            setState((prev) => ({
-              ...prev,
-              statusKind: "loading",
-              statusMessage: `Señal congelada · reconectando (${watchdogRecoveries}/${MAX_WATCHDOG_RECOVERIES})...`,
-            }));
-            if (hlsRef.current) {
-              hlsRef.current.startLoad();
-              video.play().catch(() => {});
-            } else {
-              void startPlayback(1, !tryProxy);
+            if (watchdogRecoveries < MAX_WATCHDOG_RECOVERIES) {
+              watchdogRecoveries += 1;
+              setState((prev) => ({
+                ...prev,
+                statusKind: "loading",
+                statusMessage: `Señal congelada · reconectando (${watchdogRecoveries}/${MAX_WATCHDOG_RECOVERIES})...`,
+              }));
+              if (hlsRef.current) {
+                hlsRef.current.startLoad();
+                video.play().catch(() => {});
+              } else {
+                void startPlayback(mirrorIdx, 1, !tryProxy);
+              }
+            } else if (mirrorIdx + 1 < mirrorUrls.length) {
+              watchdogRecoveries = 0;
+              void startPlayback(mirrorIdx + 1, 0, initialProxyFor(mirrorUrls[mirrorIdx + 1]));
             }
           }
         } else {
@@ -148,32 +196,44 @@ export function useHlsPlayer(
       }, WATCHDOG_INTERVAL_MS);
     };
 
-    const startPlayback = async (attempt: number, tryProxy: boolean) => {
+    const initialProxyFor = (targetUrl: string): boolean => {
+      const remembered = readPreferredRoute(targetUrl);
+      if (remembered === "proxy") return true;
+      if (remembered === "direct") return false;
+      return useProxy;
+    };
+
+    const startPlayback = async (mirrorIdx: number, routeAttempt: number, tryProxy: boolean) => {
       if (cancelled) return;
       cleanup();
 
+      const targetUrl = mirrorUrls[mirrorIdx] || playback.url;
       let mediaRecoveries = 0;
       let networkRecoveries = 0;
 
       const playUrl = tryProxy
-        ? api.buildProxyUrl(playback.url, {
+        ? api.buildProxyUrl(targetUrl, {
             referer: playback.referer,
             user_agent: playback.user_agent,
           })
-        : playback.url;
+        : targetUrl;
+
+      const mirrorTag = mirrorUrls.length > 1 ? ` · servidor ${mirrorIdx + 1}/${mirrorUrls.length}` : "";
 
       setState({
         statusKind: "loading",
         statusMessage:
-          attempt === 0
-            ? `Conectando a ${playback.title}...`
-            : `Reintentando ${playback.title} (${tryProxy ? "vía proxy" : "conexión directa"})...`,
+          mirrorIdx > 0 && routeAttempt === 0
+            ? `Cambiando a servidor de respaldo (${mirrorIdx + 1}/${mirrorUrls.length})...`
+            : routeAttempt === 0
+              ? `Conectando a ${playback.title}...`
+              : `Reintentando ${playback.title} (${tryProxy ? "vía proxy" : "conexión directa"})...`,
         activeMode: tryProxy ? "proxy" : "direct",
         levels: [],
         selectedLevel: -1,
       });
 
-      const isHls = playback.url.toLowerCase().includes("m3u8");
+      const isHls = targetUrl.toLowerCase().includes("m3u8");
 
       if (isHls) {
         const Hls = await loadHls();
@@ -184,9 +244,17 @@ export function useHlsPlayer(
             enableWorker: true,
             lowLatencyMode: false,
             startFragPrefetch: true,
-            maxBufferLength: 20,
+            capLevelToPlayerSize: true,
+            abrEwmaDefaultEstimate: 2_500_000,
+            abrBandWidthFactor: 0.85,
+            abrBandWidthUpFactor: 0.65,
+            maxBufferLength: 22,
             maxMaxBufferLength: 45,
             backBufferLength: 30,
+            maxBufferHole: 0.8,
+            nudgeOffset: 0.2,
+            maxStarvationDelay: 4,
+            maxLoadingDelay: 4,
             liveSyncDurationCount: 3,
             liveMaxLatencyDurationCount: 8,
             manifestLoadingTimeOut: 12000,
@@ -196,7 +264,7 @@ export function useHlsPlayer(
             fragLoadingTimeOut: 15000,
             fragLoadingMaxRetry: 4,
             fragLoadingRetryDelay: 500,
-            nudgeMaxRetry: 5,
+            nudgeMaxRetry: 6,
           });
           hlsRef.current = hls;
           hls.loadSource(playUrl);
@@ -204,8 +272,9 @@ export function useHlsPlayer(
 
           hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
             if (cancelled) return;
+            rememberPreferredRoute(targetUrl, tryProxy ? "proxy" : "direct");
             video.play().catch(() => {});
-            startWatchdog(tryProxy);
+            startWatchdog(mirrorIdx, tryProxy);
 
             const seen = new Set<number>();
             const parsedLevels: QualityLevel[] = (data.levels || [])
@@ -224,7 +293,7 @@ export function useHlsPlayer(
 
             setState({
               statusKind: "playing",
-              statusMessage: `En vivo · ${tryProxy ? "Proxy HTTP/2" : "Conexión directa"}`,
+              statusMessage: `En vivo · ${tryProxy ? "Proxy HTTP/2" : "Conexión directa"}${mirrorTag}`,
               activeMode: tryProxy ? "proxy" : "direct",
               levels: parsedLevels,
               selectedLevel: -1,
@@ -261,11 +330,19 @@ export function useHlsPlayer(
               return;
             }
 
+            // 1. Reintentar ruta opuesta (Proxy <-> Directo) en el mismo mirror
             if (
-              attempt === 0 &&
+              routeAttempt === 0 &&
               (data.details === "manifestLoadError" || data.details === "manifestLoadTimeOut")
             ) {
-              void startPlayback(1, !tryProxy);
+              void startPlayback(mirrorIdx, 1, !tryProxy);
+              return;
+            }
+
+            // 2. Failover automático al siguiente servidor de respaldo (mirror)
+            if (mirrorIdx + 1 < mirrorUrls.length) {
+              watchdogRecoveries = 0;
+              void startPlayback(mirrorIdx + 1, 0, initialProxyFor(mirrorUrls[mirrorIdx + 1]));
               return;
             }
 
@@ -284,7 +361,7 @@ export function useHlsPlayer(
               }
             } else {
               try {
-                const probeUrl = api.buildProxyUrl(playback.url, {
+                const probeUrl = api.buildProxyUrl(targetUrl, {
                   referer: playback.referer,
                   user_agent: playback.user_agent,
                 });
@@ -318,17 +395,17 @@ export function useHlsPlayer(
 
       video.src = playUrl;
       video.play().catch(() => {});
-      startWatchdog(tryProxy);
+      startWatchdog(mirrorIdx, tryProxy);
       setState({
         statusKind: "playing",
-        statusMessage: `Reproduciendo · ${tryProxy ? "Proxy HTTP/2" : "Directo"}`,
+        statusMessage: `Reproduciendo · ${tryProxy ? "Proxy HTTP/2" : "Directo"}${mirrorTag}`,
         activeMode: tryProxy ? "proxy" : "direct",
         levels: [],
         selectedLevel: -1,
       });
     };
 
-    void startPlayback(0, useProxy);
+    void startPlayback(0, 0, initialProxyFor(mirrorUrls[0]));
     return () => {
       cancelled = true;
       video.removeEventListener("volumechange", onVolumeChange);

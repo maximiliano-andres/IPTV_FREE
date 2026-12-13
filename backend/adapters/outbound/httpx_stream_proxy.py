@@ -1,3 +1,4 @@
+import asyncio
 from collections import OrderedDict
 from urllib.parse import urlparse
 
@@ -13,6 +14,8 @@ CHROME_UA = (
 )
 VLC_UA = "VLC/3.0.21 LibVLC/3.0.21"
 RETRYABLE_STATUSES = {403, 406}
+TRANSIENT_STATUSES = {502, 503, 504}
+TRANSIENT_RETRY_DELAY = 0.25
 MAX_HOST_CACHE = 500
 STREAM_CHUNK_BYTES = 131072  # 128 KB para alto rendimiento en 1080p
 
@@ -147,14 +150,28 @@ class HttpxStreamProxy:
         client = self._get_client(host)
         req = client.build_request("GET", url, headers=headers)
         try:
-            return await client.send(req, stream=True)
+            resp = await client.send(req, stream=True)
         except (httpx.RemoteProtocolError, httpx.ReadError):
             if host not in self._http1_hosts and self._transport is None:
                 self._http1_hosts.add(host)
                 h1_client = self._get_client(host, force_http1=True)
                 req_h1 = h1_client.build_request("GET", url, headers=headers)
-                return await h1_client.send(req_h1, stream=True)
-            raise
+                resp = await h1_client.send(req_h1, stream=True)
+            else:
+                raise
+        except (httpx.ConnectTimeout, httpx.ReadTimeout):
+            # Reintento silencioso único tras 250ms ante micro-corte de red
+            await asyncio.sleep(TRANSIENT_RETRY_DELAY)
+            req_retry = client.build_request("GET", url, headers=headers)
+            resp = await client.send(req_retry, stream=True)
+
+        if resp.status_code in TRANSIENT_STATUSES:
+            await resp.aclose()
+            await asyncio.sleep(TRANSIENT_RETRY_DELAY)
+            req_retry = self._get_client(host).build_request("GET", url, headers=headers)
+            resp = await self._get_client(host).send(req_retry, stream=True)
+
+        return resp
 
     async def fetch_upstream(
         self, url: str, referer: str = "", ua: str = "", range_header: str = ""

@@ -296,6 +296,7 @@ export default function App() {
       setPlayback({
         title: ch.name,
         url: ch.url,
+        backup_urls: ch.backup_urls,
         referer: ch.referer,
         user_agent: ch.user_agent,
       });
