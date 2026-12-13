@@ -19,6 +19,10 @@ interface PlayerState {
 
 const MAX_MEDIA_RECOVERIES = 3;
 const MAX_NETWORK_RECOVERIES = 2;
+const MAX_WATCHDOG_RECOVERIES = 2;
+const WATCHDOG_INTERVAL_MS = 3000;
+const WATCHDOG_STALL_TICKS = 4; // 4 * 3s = 12 segundos congelado
+const AUDIO_PREFS_KEY = "iptv_studio_audio_v1";
 
 let cachedHlsCtor: typeof HlsType | null = null;
 async function loadHls(): Promise<typeof HlsType> {
@@ -27,6 +31,33 @@ async function loadHls(): Promise<typeof HlsType> {
     cachedHlsCtor = mod.default;
   }
   return cachedHlsCtor;
+}
+
+function restoreAudioPrefs(video: HTMLVideoElement): void {
+  try {
+    const raw = window.localStorage.getItem(AUDIO_PREFS_KEY);
+    if (!raw) return;
+    const prefs = JSON.parse(raw) as { volume?: number; muted?: boolean };
+    if (typeof prefs.volume === "number" && prefs.volume >= 0 && prefs.volume <= 1) {
+      video.volume = prefs.volume;
+    }
+    if (typeof prefs.muted === "boolean") {
+      video.muted = prefs.muted;
+    }
+  } catch {
+    // Ignorar errores de storage
+  }
+}
+
+function saveAudioPrefs(video: HTMLVideoElement): void {
+  try {
+    window.localStorage.setItem(
+      AUDIO_PREFS_KEY,
+      JSON.stringify({ volume: video.volume, muted: video.muted })
+    );
+  } catch {
+    // Ignorar errores de storage
+  }
 }
 
 export function useHlsPlayer(
@@ -55,8 +86,24 @@ export function useHlsPlayer(
     if (!video || !playback) return;
 
     let cancelled = false;
+    let watchdogTimer: number | null = null;
+    let lastVideoTime = -1;
+    let stalledTicks = 0;
+    let watchdogRecoveries = 0;
+
+    restoreAudioPrefs(video);
+    const onVolumeChange = () => saveAudioPrefs(video);
+    video.addEventListener("volumechange", onVolumeChange);
+
+    const stopWatchdog = () => {
+      if (watchdogTimer !== null) {
+        window.clearInterval(watchdogTimer);
+        watchdogTimer = null;
+      }
+    };
 
     const cleanup = () => {
+      stopWatchdog();
       if (hlsRef.current) {
         hlsRef.current.destroy();
         hlsRef.current = null;
@@ -64,6 +111,41 @@ export function useHlsPlayer(
       video.pause();
       video.removeAttribute("src");
       video.load();
+    };
+
+    const startWatchdog = (tryProxy: boolean) => {
+      stopWatchdog();
+      lastVideoTime = video.currentTime;
+      stalledTicks = 0;
+
+      watchdogTimer = window.setInterval(() => {
+        if (cancelled || video.paused || video.ended) {
+          stalledTicks = 0;
+          lastVideoTime = video.currentTime;
+          return;
+        }
+        if (Math.abs(video.currentTime - lastVideoTime) < 0.05) {
+          stalledTicks += 1;
+          if (stalledTicks >= WATCHDOG_STALL_TICKS && watchdogRecoveries < MAX_WATCHDOG_RECOVERIES) {
+            watchdogRecoveries += 1;
+            stalledTicks = 0;
+            setState((prev) => ({
+              ...prev,
+              statusKind: "loading",
+              statusMessage: `Señal congelada · reconectando (${watchdogRecoveries}/${MAX_WATCHDOG_RECOVERIES})...`,
+            }));
+            if (hlsRef.current) {
+              hlsRef.current.startLoad();
+              video.play().catch(() => {});
+            } else {
+              void startPlayback(1, !tryProxy);
+            }
+          }
+        } else {
+          stalledTicks = 0;
+          lastVideoTime = video.currentTime;
+        }
+      }, WATCHDOG_INTERVAL_MS);
     };
 
     const startPlayback = async (attempt: number, tryProxy: boolean) => {
@@ -123,6 +205,7 @@ export function useHlsPlayer(
           hls.on(Hls.Events.MANIFEST_PARSED, (_, data) => {
             if (cancelled) return;
             video.play().catch(() => {});
+            startWatchdog(tryProxy);
 
             const seen = new Set<number>();
             const parsedLevels: QualityLevel[] = (data.levels || [])
@@ -186,6 +269,8 @@ export function useHlsPlayer(
               return;
             }
 
+            stopWatchdog();
+
             let detail: string = data.details;
             const code = data.response?.code || 0;
             const rawText = (data.response?.text || "").trim();
@@ -233,6 +318,7 @@ export function useHlsPlayer(
 
       video.src = playUrl;
       video.play().catch(() => {});
+      startWatchdog(tryProxy);
       setState({
         statusKind: "playing",
         statusMessage: `Reproduciendo · ${tryProxy ? "Proxy HTTP/2" : "Directo"}`,
@@ -245,6 +331,7 @@ export function useHlsPlayer(
     void startPlayback(0, useProxy);
     return () => {
       cancelled = true;
+      video.removeEventListener("volumechange", onVolumeChange);
       cleanup();
     };
   }, [playback, useProxy, videoRef]);

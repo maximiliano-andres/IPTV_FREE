@@ -1,0 +1,25 @@
+services:
+  iptv-studio:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: iptv-studio:latest
+    container_name: iptv-studio
+    init: true
+    restart: unless-stopped
+    ports:
+      - "${IPTV_PORT:-8000}:8000"
+    environment:
+      IPTV_CORS_ORIGINS: "${IPTV_CORS_ORIGINS:-*}"
+      IPTV_ALLOW_PRIVATE_PROXY: "${IPTV_ALLOW_PRIVATE_PROXY:-false}"
+      IPTV_MAX_UPLOAD_MB: "${IPTV_MAX_UPLOAD_MB:-15}"
+    volumes:
+      # Persiste sources.json y listas HD curadas entre reinicios/rebuilds
+      - ./playlists:/app/playlists
+    mem_limit: 512m
+    cpus: 2.0
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

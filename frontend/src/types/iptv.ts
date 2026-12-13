@@ -8,6 +8,8 @@ export interface Channel {
   referer?: string;
   user_agent?: string;
   kind?: "live" | "vod" | "series";
+  language?: string;
+  language_code?: string;
 }
 
 export interface PlaylistSource {

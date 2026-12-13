@@ -12,6 +12,8 @@ class Channel:
     referer: str = ""
     user_agent: str = ""
     kind: str = "live"  # live | vod | series
+    language: str = ""
+    language_code: str = ""
 
     def to_dict(self) -> dict:
         return {
@@ -24,6 +26,8 @@ class Channel:
             "referer": self.referer,
             "user_agent": self.user_agent,
             "kind": self.kind,
+            "language": self.language,
+            "language_code": self.language_code,
         }
 
 

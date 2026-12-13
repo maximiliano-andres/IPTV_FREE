@@ -125,7 +125,17 @@ export const DisneyChannelCard = memo(function DisneyChannelCard({
 
       <div className="dplus-card-meta">
         <span className="dplus-card-title">{channel.name}</span>
-        <span className="dplus-card-sub">{channel.group || "En vivo"}</span>
+        <div className="dplus-card-footer">
+          <span className="dplus-card-sub">{channel.group || "En vivo"}</span>
+          {channel.language && (
+            <span
+              className={`dplus-lang-badge ${channel.language_code === "es" ? "is-es" : ""}`}
+              title={`Idioma detectado: ${channel.language}`}
+            >
+              {channel.language}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   );

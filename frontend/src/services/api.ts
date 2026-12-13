@@ -38,11 +38,14 @@ export const api = {
     return request(`/api/sources/${encodeURIComponent(sourceId)}`, { method: "DELETE" });
   },
 
-  getChannels(params: { q?: string; group?: string; hdOnly?: boolean } = {}): Promise<ChannelsResponse> {
+  getChannels(
+    params: { q?: string; group?: string; hdOnly?: boolean; lang?: string } = {}
+  ): Promise<ChannelsResponse> {
     const qs = new URLSearchParams({
       q: params.q || "",
       group: params.group || "",
       hd_only: params.hdOnly ? "true" : "false",
+      lang: params.lang || "",
     });
     return request<ChannelsResponse>(`/api/channels?${qs.toString()}`);
   },

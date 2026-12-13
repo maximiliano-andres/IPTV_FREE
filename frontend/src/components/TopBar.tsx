@@ -1,4 +1,4 @@
-import { Home, PlusCircle, Radio, Search, Sparkles, Tv, X } from "lucide-react";
+import { Globe, HelpCircle, Home, PlusCircle, Radio, Search, Sparkles, Tv, X } from "lucide-react";
 import type { ActiveTab } from "../types/iptv";
 
 interface TopBarProps {
@@ -9,6 +9,9 @@ interface TopBarProps {
   onQueryChange: (val: string) => void;
   hdOnly: boolean;
   onHdOnlyChange: (val: boolean) => void;
+  spanishOnly: boolean;
+  onSpanishOnlyChange: (val: boolean) => void;
+  onOpenShortcuts: () => void;
 }
 
 export function TopBar({
@@ -19,6 +22,9 @@ export function TopBar({
   onQueryChange,
   hdOnly,
   onHdOnlyChange,
+  spanishOnly,
+  onSpanishOnlyChange,
+  onOpenShortcuts,
 }: TopBarProps) {
   return (
     <header className="dplus-header">
@@ -91,12 +97,32 @@ export function TopBar({
 
         <button
           type="button"
+          className={`hd-pill ${spanishOnly ? "active" : ""}`}
+          onClick={() => onSpanishOnlyChange(!spanishOnly)}
+          title="Mostrar solo canales en Español"
+        >
+          <Globe size={14} />
+          <span>ES</span>
+        </button>
+
+        <button
+          type="button"
           className={`hd-pill ${hdOnly ? "active" : ""}`}
           onClick={() => onHdOnlyChange(!hdOnly)}
           title="Filtrar solo canales HD (720p / 1080p / 4K)"
         >
           <Sparkles size={14} />
           <span>HD</span>
+        </button>
+
+        <button
+          type="button"
+          className="btn-icon-sq"
+          onClick={onOpenShortcuts}
+          title="Atajos de teclado (tecla ?)"
+          aria-label="Ver atajos de teclado"
+        >
+          <HelpCircle size={17} />
         </button>
       </div>
     </header>

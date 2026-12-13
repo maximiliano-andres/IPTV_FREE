@@ -3,6 +3,7 @@ import unittest
 from backend.domain.exceptions import ValidationError
 from backend.domain.models import Channel
 from backend.domain.rules import (
+    detect_channel_language,
     is_hd_channel,
     normalize_server_url,
     parse_m3u,
@@ -71,6 +72,50 @@ https://cdn.test/live/ch1.m3u8
         )
         self.assertIn("referer=https%3A%2F%2Fref.test%2F", out)
         self.assertIn("ua=Agent%2F1", out)
+
+    def test_detect_channel_language_5_layers(self):
+        # Capa 1: atributo explícito tvg-language
+        self.assertEqual(
+            detect_channel_language(name="Channel X", tvg_language="Spanish"),
+            ("es", "Español"),
+        )
+        # Capa 2: señal hispana prevalece sobre dominio .us
+        self.assertEqual(
+            detect_channel_language(
+                name="beIN SPORTS XTRA en Espanol (1080p)",
+                tvg_id="beINSPORTSXTRAenEspanol.us@SD",
+            ),
+            ("es", "Español"),
+        )
+        self.assertEqual(
+            detect_channel_language(
+                name="ESPN 2 Latin America Colombia (1080p)",
+                tvg_id="ESPN2LatinAmerica.us@Colombia",
+            ),
+            ("es", "Español"),
+        )
+        # Capa 3: código ISO-2 de país en tvg-id
+        self.assertEqual(
+            detect_channel_language(name="Claro Sports", tvg_id="ClaroSports.mx@SD"),
+            ("es", "Español"),
+        )
+        self.assertEqual(
+            detect_channel_language(name="ESPN 4", tvg_id="ESPN4.br@SD"),
+            ("pt", "Portugués"),
+        )
+        self.assertEqual(
+            detect_channel_language(name="CCTV-Billiards", tvg_id="CCTVBilliards.cn@HD"),
+            ("zh", "Chino"),
+        )
+        self.assertEqual(
+            detect_channel_language(name="DraftKings Network", tvg_id="DraftKingsNetwork.us@SD"),
+            ("en", "Inglés"),
+        )
+        # Capa 5: escritura Unicode
+        self.assertEqual(
+            detect_channel_language(name="قناة الرياضية"),
+            ("ar", "Árabe"),
+        )
 
 
 if __name__ == "__main__":

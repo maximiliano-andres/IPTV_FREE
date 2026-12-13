@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CategoryRail, DisneyChannelCard, SkeletonRail } from "./components/CategoryRail";
 import { HubsRow } from "./components/HubsRow";
+import { MiniGuideDrawer } from "./components/MiniGuideDrawer";
 import { SeriesPanel } from "./components/SeriesPanel";
+import { ShortcutsModal } from "./components/ShortcutsModal";
 import { SourceToolbar } from "./components/SourceToolbar";
 import { TopBar } from "./components/TopBar";
 import { VideoStage } from "./components/VideoStage";
@@ -18,6 +20,10 @@ import type {
 export default function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("sources");
   const [theaterMode, setTheaterMode] = useState(false);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [sleepEndsAt, setSleepEndsAt] = useState<number | null>(null);
+  const [sleepSecondsLeft, setSleepSecondsLeft] = useState<number | null>(null);
 
   const [sources, setSources] = useState<PlaylistSource[]>([]);
   const [activeSourceId, setActiveSourceId] = useState("");
@@ -31,6 +37,7 @@ export default function App() {
   const [query, setQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("");
   const [hdOnly, setHdOnly] = useState(false);
+  const [spanishOnly, setSpanishOnly] = useState(false);
 
   const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
   const [playback, setPlayback] = useState<PlaybackRequest | null>(null);
@@ -63,18 +70,20 @@ export default function App() {
   );
 
   const refreshChannels = useCallback(
-    async (opts?: { q?: string; group?: string; hdOnly?: boolean }) => {
+    async (opts?: { q?: string; group?: string; hdOnly?: boolean; spanishOnly?: boolean }) => {
+      const onlyEs = opts?.spanishOnly ?? spanishOnly;
       const data = await api.getChannels({
         q: opts?.q ?? query,
         group: opts?.group ?? selectedGroup,
         hdOnly: opts?.hdOnly ?? hdOnly,
+        lang: onlyEs ? "es" : "",
       });
       setChannels(data.items);
       setTotalChannels(data.total);
       setGroups(data.groups);
       setIsValidatingBg(Boolean(data.validating));
     },
-    [query, selectedGroup, hdOnly]
+    [query, selectedGroup, hdOnly, spanishOnly]
   );
 
   // Auto-conexión inicial
@@ -134,7 +143,7 @@ export default function App() {
       refreshChannels().catch(() => {});
     }, 180);
     return () => clearTimeout(timer);
-  }, [query, selectedGroup, hdOnly, refreshChannels]);
+  }, [query, selectedGroup, hdOnly, spanishOnly, refreshChannels]);
 
   const handleSelectSource = async (sourceId: string, force = false) => {
     if (!sourceId) return;
@@ -307,12 +316,55 @@ export default function App() {
     [channels, playback?.url, activeChannelId, handleSelectChannel]
   );
 
+  const handleSetSleepTimer = useCallback(
+    (minutes: number) => {
+      if (minutes <= 0) {
+        setSleepEndsAt(null);
+        setSleepSecondsLeft(null);
+        showToast("Temporizador cancelado");
+        return;
+      }
+      const target = Date.now() + minutes * 60 * 1000;
+      setSleepEndsAt(target);
+      setSleepSecondsLeft(minutes * 60);
+      showToast(`Temporizador activado: apagado en ${minutes} min`);
+    },
+    [showToast]
+  );
+
+  useEffect(() => {
+    if (!sleepEndsAt) return;
+    const id = window.setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((sleepEndsAt - Date.now()) / 1000));
+      if (remaining <= 0) {
+        setSleepEndsAt(null);
+        setSleepSecondsLeft(null);
+        setPlayback(null);
+        setActiveChannelId(null);
+        setTheaterMode(false);
+        showToast("⏱ Temporizador finalizado · reproducción detenida");
+      } else {
+        setSleepSecondsLeft(remaining);
+      }
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepEndsAt, showToast]);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setGuideOpen(false);
+        setShortcutsOpen(false);
+        return;
+      }
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
       if (e.key === "t" || e.key === "T") {
         setTheaterMode((v) => !v);
+      } else if (e.key === "g" || e.key === "G") {
+        setGuideOpen((v) => !v);
+      } else if (e.key === "?") {
+        setShortcutsOpen((v) => !v);
       } else if (e.key === "[" || e.key === "PageUp") {
         e.preventDefault();
         stepChannel(-1);
@@ -351,6 +403,9 @@ export default function App() {
         onQueryChange={setQuery}
         hdOnly={hdOnly}
         onHdOnlyChange={setHdOnly}
+        spanishOnly={spanishOnly}
+        onSpanishOnlyChange={setSpanishOnly}
+        onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
       {activeTab !== "sources" && (
@@ -375,11 +430,14 @@ export default function App() {
           useProxy={useProxy}
           onToggleProxy={setUseProxy}
           featuredChannels={channels}
+          lastWatched={recents[0] || null}
           onPlayChannel={handleSelectChannel}
           onStopPlayback={() => {
             setPlayback(null);
             setActiveChannelId(null);
             setTheaterMode(false);
+            setSleepEndsAt(null);
+            setSleepSecondsLeft(null);
           }}
           globalNotice={globalNotice}
           canStepChannel={channels.length > 0}
@@ -387,6 +445,9 @@ export default function App() {
           onNextChannel={() => stepChannel(1)}
           theaterMode={theaterMode}
           onToggleTheater={() => setTheaterMode((v) => !v)}
+          onOpenGuide={() => setGuideOpen(true)}
+          sleepSecondsLeft={sleepSecondsLeft}
+          onSetSleepTimer={handleSetSleepTimer}
         />
 
         <SeriesPanel
@@ -504,6 +565,18 @@ export default function App() {
           </>
         )}
       </main>
+
+      <MiniGuideDrawer
+        open={guideOpen}
+        channels={channels}
+        favorites={favorites}
+        activeUrl={playback?.url || null}
+        favoriteUrls={favoriteUrls}
+        onClose={() => setGuideOpen(false)}
+        onSelectChannel={handleSelectChannel}
+      />
+
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
 
       {toast && (
         <div className="dplus-toast" role="status" aria-live="polite">

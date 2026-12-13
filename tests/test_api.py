@@ -76,6 +76,20 @@ class TestHexagonalAPI(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(r_health.status_code, 200)
                 self.assertEqual(r_health.json()["status"], "ok")
 
+                # Endpoints M3U propios (/playlist.m3u y /playlist/{source_id}.m3u)
+                r_m3u = await client.get("/playlist.m3u")
+                self.assertEqual(r_m3u.status_code, 200)
+                self.assertIn("#EXTM3U", r_m3u.text)
+                self.assertIn("Canal Upload (1080p)", r_m3u.text)
+
+                r_src_m3u = await client.get("/playlist/spa_hd_local.m3u?lang=es&proxied=true")
+                self.assertEqual(r_src_m3u.status_code, 200)
+                self.assertIn("#EXTM3U", r_src_m3u.text)
+                self.assertIn("http://test/api/proxy?url=", r_src_m3u.text)
+
+                r_m3u_404 = await client.get("/playlist/no_existe.m3u")
+                self.assertEqual(r_m3u_404.status_code, 404)
+
                 # Validación de 404 en fuente inexistente
                 r_404 = await client.post("/api/sources/no_existe/select")
                 self.assertEqual(r_404.status_code, 404)

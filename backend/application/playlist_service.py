@@ -7,12 +7,27 @@ from backend.domain.exceptions import (
 from backend.domain.models import Channel, PlaylistSource
 from backend.domain.rules import (
     DEMO_PLAYLIST,
+    export_m3u,
     is_hd_channel,
     parse_m3u,
     validate_http_url,
 )
 from backend.ports.gateways import ChannelValidatorPort, PlaylistFetcherPort
 from backend.ports.repositories import ChannelStatePort, SourceRepositoryPort
+
+SPANISH_SOURCE_IDS = frozenset(
+    {
+        "spa_hd_local",
+        "iptv_spa",
+        "tdtchannels",
+        "iptv_cl",
+        "iptv_ar",
+        "iptv_mx",
+        "iptv_co",
+        "iptv_pe",
+        "iptv_es",
+    }
+)
 
 
 class PlaylistService:
@@ -83,7 +98,8 @@ class PlaylistService:
                 return cached
 
         raw_text = await self._fetcher.fetch_text(source)
-        channels = parse_m3u(raw_text)
+        default_lang = "es" if source.id in SPANISH_SOURCE_IDS else ""
+        channels = parse_m3u(raw_text, default_lang_code=default_lang)
         if not channels:
             raise EmptyPlaylistError("La fuente no contiene canales M3U válidos.")
 
@@ -194,7 +210,12 @@ class PlaylistService:
         return {"total": len(channels), "message": f"Archivo '{filename}' cargado"}
 
     def list_channels(
-        self, q: str = "", group: str = "", hd_only: bool = False, limit: int = 250
+        self,
+        q: str = "",
+        group: str = "",
+        hd_only: bool = False,
+        lang: str = "",
+        limit: int = 250,
     ) -> dict:
         channels = self._state.get_current_channels()
         groups = self._state.get_current_groups()
@@ -202,6 +223,9 @@ class PlaylistService:
         filtered = channels
         if hd_only:
             filtered = [c for c in filtered if is_hd_channel(c)]
+        if lang:
+            target_lang = lang.strip().lower()
+            filtered = [c for c in filtered if c.language_code == target_lang]
         if group:
             filtered = [c for c in filtered if c.group == group]
         if q:
@@ -209,7 +233,9 @@ class PlaylistService:
             filtered = [
                 c
                 for c in filtered
-                if needle in c.name.lower() or needle in c.group.lower()
+                if needle in c.name.lower()
+                or needle in c.group.lower()
+                or needle in c.language.lower()
             ]
 
         return {
@@ -219,3 +245,45 @@ class PlaylistService:
             "active_source_id": self._state.get_active_source_id(),
             "validating": self._validator.is_validating() if self._validator else False,
         }
+
+    async def export_m3u_playlist(
+        self,
+        *,
+        source_id: str = "",
+        q: str = "",
+        group: str = "",
+        hd_only: bool = False,
+        lang: str = "",
+        proxy_base_url: str = "",
+    ) -> str:
+        """Exporta los canales activos o una fuente específica en formato M3U estándar."""
+        if source_id:
+            src = self._sources.get_by_id(source_id)
+            if not src:
+                raise NotFoundError("Fuente no encontrada.")
+            channels = sorted(
+                await self._load_source_channels(src),
+                key=lambda c: (c.name.casefold(), c.url),
+            )
+        else:
+            channels = self._state.get_current_channels()
+
+        filtered = channels
+        if hd_only:
+            filtered = [c for c in filtered if is_hd_channel(c)]
+        if lang:
+            target_lang = lang.strip().lower()
+            filtered = [c for c in filtered if c.language_code == target_lang]
+        if group:
+            filtered = [c for c in filtered if c.group == group]
+        if q:
+            needle = q.lower()
+            filtered = [
+                c
+                for c in filtered
+                if needle in c.name.lower()
+                or needle in c.group.lower()
+                or needle in c.language.lower()
+            ]
+
+        return export_m3u(filtered, proxy_base_url=proxy_base_url)

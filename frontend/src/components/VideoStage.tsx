@@ -1,7 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
+  History,
+  ListVideo,
   Maximize2,
   Minimize2,
   PictureInPicture2,
@@ -20,6 +23,7 @@ interface VideoStageProps {
   useProxy: boolean;
   onToggleProxy: (val: boolean) => void;
   featuredChannels: Channel[];
+  lastWatched: Channel | null;
   onPlayChannel: (ch: Channel) => void;
   onStopPlayback: () => void;
   globalNotice: string;
@@ -28,6 +32,15 @@ interface VideoStageProps {
   onNextChannel: () => void;
   theaterMode: boolean;
   onToggleTheater: () => void;
+  onOpenGuide: () => void;
+  sleepSecondsLeft: number | null;
+  onSetSleepTimer: (minutes: number) => void;
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
 }
 
 export function VideoStage({
@@ -35,6 +48,7 @@ export function VideoStage({
   useProxy,
   onToggleProxy,
   featuredChannels,
+  lastWatched,
   onPlayChannel,
   onStopPlayback,
   globalNotice,
@@ -43,6 +57,9 @@ export function VideoStage({
   onNextChannel,
   theaterMode,
   onToggleTheater,
+  onOpenGuide,
+  sleepSecondsLeft,
+  onSetSleepTimer,
 }: VideoStageProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [heroIndex, setHeroIndex] = useState(0);
@@ -57,6 +74,37 @@ export function VideoStage({
   const heroChannel = heroPool[safeHeroIdx] || null;
   const pipSupported = typeof document !== "undefined" && Boolean(document.pictureInPictureEnabled);
 
+  // Atajos del reproductor: Espacio (pausa/play), M (mute), F (pantalla completa)
+  useEffect(() => {
+    if (!playback) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+      const video = videoRef.current;
+      if (!video) return;
+
+      if (e.code === "Space" && tag !== "BUTTON") {
+        e.preventDefault();
+        if (video.paused) {
+          video.play().catch(() => {});
+        } else {
+          video.pause();
+        }
+      } else if (e.key === "m" || e.key === "M") {
+        video.muted = !video.muted;
+      } else if (e.key === "f" || e.key === "F") {
+        e.preventDefault();
+        if (document.fullscreenElement) {
+          document.exitFullscreen().catch(() => {});
+        } else {
+          video.requestFullscreen().catch(() => {});
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [playback]);
+
   const handleTogglePip = async () => {
     const video = videoRef.current;
     if (!video || !pipSupported) return;
@@ -67,7 +115,7 @@ export function VideoStage({
         await video.requestPictureInPicture();
       }
     } catch {
-      // Algunos navegadores bloquean PiP si el video aún no tiene metadata cargada
+      // Algunos navegadores bloquean PiP si el video aún no cargó metadata
     }
   };
 
@@ -108,7 +156,44 @@ export function VideoStage({
                 </select>
               )}
 
+              <div className="sleep-wrap" title="Temporizador de apagado automático">
+                <Clock size={14} className="sleep-icon" />
+                {sleepSecondsLeft !== null ? (
+                  <button
+                    type="button"
+                    className="sleep-active-pill"
+                    onClick={() => onSetSleepTimer(0)}
+                    title="Clic para cancelar el temporizador"
+                  >
+                    <span>{formatCountdown(sleepSecondsLeft)}</span>
+                    <X size={13} />
+                  </button>
+                ) : (
+                  <select
+                    className="glass-select sleep-select"
+                    value={0}
+                    onChange={(e) => onSetSleepTimer(Number(e.target.value))}
+                    aria-label="Temporizador de apagado"
+                  >
+                    <option value={0}>Apagado</option>
+                    <option value={15}>15 min</option>
+                    <option value={30}>30 min</option>
+                    <option value={60}>60 min</option>
+                    <option value={90}>90 min</option>
+                  </select>
+                )}
+              </div>
+
               <div className="np-stepper" role="group" aria-label="Control de canales">
+                <button
+                  type="button"
+                  className="btn-icon-sq"
+                  onClick={onOpenGuide}
+                  title="Guía rápida de canales (tecla G)"
+                  aria-label="Abrir guía rápida de canales"
+                >
+                  <ListVideo size={16} />
+                </button>
                 <button
                   type="button"
                   className="btn-icon-sq"
@@ -209,9 +294,20 @@ export function VideoStage({
                 </button>
               )}
 
+              {lastWatched && lastWatched.url !== heroChannel?.url && (
+                <button
+                  type="button"
+                  className="hero-resume-btn"
+                  onClick={() => onPlayChannel(lastWatched)}
+                >
+                  <History size={15} />
+                  <span>Seguir viendo: {lastWatched.name}</span>
+                </button>
+              )}
+
               {heroPool
                 .filter((_, idx) => idx !== safeHeroIdx)
-                .slice(0, 3)
+                .slice(0, lastWatched ? 2 : 3)
                 .map((ch) => (
                   <button
                     key={`${ch.id}-${ch.url}`}
