@@ -184,8 +184,8 @@ body {
 /* Source Toolbar */
 .source-toolbar {
   padding: 10px 20px;
-  background: rgba(12, 15, 24, 0.62);
-  backdrop-filter: blur(18px);
+  background: rgba(12, 15, 24, 0.68);
+  backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -335,7 +335,7 @@ body {
   flex-direction: column;
   min-height: 0;
   background: var(--glass);
-  backdrop-filter: blur(22px);
+  backdrop-filter: blur(10px);
   border-right: 1px solid var(--border);
 }
 
@@ -450,6 +450,8 @@ body {
   border-radius: var(--radius-md);
   border: 1px solid transparent;
   cursor: pointer;
+  content-visibility: auto;
+  contain-intrinsic-size: 56px;
   transition: all 0.15s ease;
 }
 
@@ -698,7 +700,7 @@ body {
   padding: 14px 18px;
   border-radius: var(--radius-md);
   background: var(--glass-strong);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(10px);
   border: 1px solid var(--border);
 }
 

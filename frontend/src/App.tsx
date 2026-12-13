@@ -213,7 +213,7 @@ export default function App() {
     }
   };
 
-  const handleSelectChannel = async (ch: Channel) => {
+  const handleSelectChannel = useCallback(async (ch: Channel) => {
     setActiveChannelId(ch.id);
 
     if (ch.kind === "series" && xtreamCredsRef.current) {
@@ -235,7 +235,7 @@ export default function App() {
       referer: ch.referer,
       user_agent: ch.user_agent,
     });
-  };
+  }, []);
 
   return (
     <div className="app-shell">

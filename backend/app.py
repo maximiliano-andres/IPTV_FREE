@@ -3,8 +3,10 @@ from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from backend.adapters.inbound.playlists_router import build_playlists_router
 from backend.adapters.inbound.proxy_router import build_proxy_router
@@ -28,6 +30,20 @@ from backend.domain.exceptions import (
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
 SOURCES_FILE = PROJECT_ROOT / "playlists" / "sources.json"
+
+
+class SelectiveGZipMiddleware:
+    """Comprime respuestas JSON/HTML/JS/CSS con GZip sin tocar streams binarios en /api/proxy."""
+
+    def __init__(self, app: ASGIApp, minimum_size: int = 1024) -> None:
+        self._app = app
+        self._gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] == "http" and scope.get("path", "").startswith("/api/proxy"):
+            await self._app(scope, receive, send)
+            return
+        await self._gzip(scope, receive, send)
 
 
 def create_app(
@@ -74,6 +90,7 @@ def create_app(
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    application.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
 
     # Mapeo centralizado de excepciones de dominio -> respuestas HTTP
     @application.exception_handler(ValidationError)
