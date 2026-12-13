@@ -119,7 +119,8 @@ class TestApplicationUseCases(unittest.IsolatedAsyncioTestCase):
     async def test_proxy_service_rewrites_manifest(self):
         proxy = ProxyService(FakeStreamProxy())
         res = await proxy.proxy("https://cdn.test/live/master.m3u8")
-        self.assertIsInstance(res, ProxiedManifest)
+        if not isinstance(res, ProxiedManifest):
+            self.fail("Expected ProxiedManifest")
         self.assertIn(
             "/api/proxy?url=https%3A%2F%2Fcdn.test%2Flive%2Fchunk.ts", res.content
         )
