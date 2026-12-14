@@ -39,13 +39,14 @@ export const api = {
   },
 
   getChannels(
-    params: { q?: string; group?: string; hdOnly?: boolean; lang?: string } = {}
+    params: { q?: string; group?: string; hdOnly?: boolean; lang?: string; limit?: number } = {}
   ): Promise<ChannelsResponse> {
     const qs = new URLSearchParams({
       q: params.q || "",
       group: params.group || "",
       hd_only: params.hdOnly ? "true" : "false",
       lang: params.lang || "",
+      limit: String(params.limit || 500),
     });
     return request<ChannelsResponse>(`/api/channels?${qs.toString()}`);
   },

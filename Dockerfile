@@ -31,9 +31,11 @@ FROM python:3.12-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH" \
-    IPTV_CORS_ORIGINS="*" \
+    IPTV_CORS_ORIGINS="http://localhost:8000,http://127.0.0.1:8000" \
     IPTV_ALLOW_PRIVATE_PROXY="false" \
-    IPTV_MAX_UPLOAD_MB="15"
+    IPTV_MAX_UPLOAD_MB="15" \
+    IPTV_RATE_LIMIT_PER_MIN="600" \
+    IPTV_VERIFY_TLS="false"
 
 WORKDIR /app
 

@@ -5,6 +5,7 @@ from backend.domain.models import Channel
 from backend.domain.rules import (
     detect_channel_language,
     is_hd_channel,
+    normalize_category_group,
     normalize_server_url,
     parse_m3u,
     rewrite_m3u8,
@@ -129,6 +130,17 @@ https://cdn.test/live/ch1.m3u8
         self.assertEqual(len(channels), 1)
         self.assertEqual(channels[0].url, "https://cdn1.test/claro.m3u8")
         self.assertEqual(channels[0].backup_urls, ["https://cdn2.test/claro.m3u8"])
+
+    def test_normalize_category_group(self):
+        self.assertEqual(normalize_category_group("Sports"), "Deportes")
+        self.assertEqual(normalize_category_group("Sports;General"), "Deportes")
+        self.assertEqual(normalize_category_group("News"), "Noticias")
+        self.assertEqual(normalize_category_group("Kids"), "Infantil")
+        self.assertEqual(normalize_category_group("Music"), "Música")
+        self.assertEqual(normalize_category_group("Documentary"), "Documentales")
+        self.assertEqual(normalize_category_group("Entertainment"), "Entretenimiento")
+        self.assertEqual(normalize_category_group(""), "General")
+        self.assertEqual(normalize_category_group("Undefined", "ESPN 2 HD"), "Deportes")
 
 
 if __name__ == "__main__":

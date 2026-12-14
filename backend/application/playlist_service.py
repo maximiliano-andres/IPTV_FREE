@@ -92,10 +92,37 @@ class PlaylistService:
     async def _load_source_channels(
         self, source: PlaylistSource, force: bool = False
     ) -> list[Channel]:
-        if not force:
+        if not force and source.id != "all_channels":
             cached = self._state.get_cached(source.id)
             if cached is not None:
                 return cached
+
+        # Si es "all_channels" (Ver Todo), combina todas las listas locales + listas cacheadas
+        if source.id == "all_channels":
+            _, all_sources = self._sources.list_all()
+            merged: list[Channel] = []
+            seen_urls: set[str] = set()
+            for s in all_sources:
+                if s.id == "all_channels":
+                    continue
+                sub_channels: list[Channel] | None = None
+                if s.kind == "local":
+                    try:
+                        sub_channels = await self._load_source_channels(s, force=force)
+                    except (DomainError, OSError):
+                        sub_channels = None
+                else:
+                    sub_channels = self._state.get_cached(s.id)
+                if not sub_channels:
+                    continue
+                for ch in sub_channels:
+                    if ch.url not in seen_urls:
+                        seen_urls.add(ch.url)
+                        merged.append(ch)
+            if not merged:
+                raise EmptyPlaylistError("No hay canales cargados para combinar.")
+            self._state.set_cached(source.id, merged)
+            return merged
 
         raw_text = await self._fetcher.fetch_text(source)
         default_lang = "es" if source.id in SPANISH_SOURCE_IDS else ""
@@ -220,6 +247,19 @@ class PlaylistService:
         channels = self._state.get_current_channels()
         groups = self._state.get_current_groups()
 
+        # Resumen de idiomas disponibles en la lista actual (ordenado por cantidad desc)
+        lang_counts: dict[str, tuple[str, int]] = {}
+        for ch in channels:
+            if ch.language_code and ch.language:
+                prev = lang_counts.get(ch.language_code)
+                lang_counts[ch.language_code] = (ch.language, (prev[1] if prev else 0) + 1)
+        languages = [
+            {"code": code, "label": label, "count": count}
+            for code, (label, count) in sorted(
+                lang_counts.items(), key=lambda item: (-item[1][1], item[1][0])
+            )
+        ]
+
         filtered = channels
         if hd_only:
             filtered = [c for c in filtered if is_hd_channel(c)]
@@ -241,6 +281,7 @@ class PlaylistService:
         return {
             "total": len(filtered),
             "groups": groups,
+            "languages": languages,
             "items": [c.to_dict() for c in filtered[:limit]],
             "active_source_id": self._state.get_active_source_id(),
             "validating": self._validator.is_validating() if self._validator else False,

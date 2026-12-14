@@ -82,9 +82,11 @@ class HttpxStreamProxy:
         transport: httpx.AsyncBaseTransport | None = None,
         *,
         allow_private: bool = False,
+        verify_tls: bool = False,
     ) -> None:
         self._transport = transport
         self._allow_private = allow_private
+        self._verify_tls = verify_tls
         self._client_h2: httpx.AsyncClient | None = None
         self._client_h1: httpx.AsyncClient | None = None
         self._http1_hosts: set[str] = set()
@@ -100,7 +102,7 @@ class HttpxStreamProxy:
         kwargs: dict = {
             "timeout": timeout,
             "follow_redirects": True,
-            "verify": False,
+            "verify": self._verify_tls,
             "limits": limits,
         }
         if self._transport is not None:

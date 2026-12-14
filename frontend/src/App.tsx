@@ -12,6 +12,7 @@ import { api } from "./services/api";
 import type {
   ActiveTab,
   Channel,
+  LanguageOption,
   PlaybackRequest,
   PlaylistSource,
   SeriesDetails,
@@ -32,12 +33,13 @@ export default function App() {
   const [channels, setChannels] = useState<Channel[]>([]);
   const [totalChannels, setTotalChannels] = useState(0);
   const [groups, setGroups] = useState<string[]>([]);
+  const [languages, setLanguages] = useState<LanguageOption[]>([]);
   const [isValidatingBg, setIsValidatingBg] = useState(false);
 
   const [query, setQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState("");
   const [hdOnly, setHdOnly] = useState(false);
-  const [spanishOnly, setSpanishOnly] = useState(false);
+  const [selectedLang, setSelectedLang] = useState("");
 
   const [activeChannelId, setActiveChannelId] = useState<number | null>(null);
   const [playback, setPlayback] = useState<PlaybackRequest | null>(null);
@@ -70,20 +72,21 @@ export default function App() {
   );
 
   const refreshChannels = useCallback(
-    async (opts?: { q?: string; group?: string; hdOnly?: boolean; spanishOnly?: boolean }) => {
-      const onlyEs = opts?.spanishOnly ?? spanishOnly;
+    async (opts?: { q?: string; group?: string; hdOnly?: boolean; lang?: string }) => {
       const data = await api.getChannels({
         q: opts?.q ?? query,
         group: opts?.group ?? selectedGroup,
         hdOnly: opts?.hdOnly ?? hdOnly,
-        lang: onlyEs ? "es" : "",
+        lang: opts?.lang ?? selectedLang,
+        limit: 500,
       });
       setChannels(data.items);
       setTotalChannels(data.total);
       setGroups(data.groups);
+      setLanguages(data.languages || []);
       setIsValidatingBg(Boolean(data.validating));
     },
-    [query, selectedGroup, hdOnly, spanishOnly]
+    [query, selectedGroup, hdOnly, selectedLang]
   );
 
   // Auto-conexión inicial
@@ -143,7 +146,7 @@ export default function App() {
       refreshChannels().catch(() => {});
     }, 180);
     return () => clearTimeout(timer);
-  }, [query, selectedGroup, hdOnly, spanishOnly, refreshChannels]);
+  }, [query, selectedGroup, hdOnly, selectedLang, refreshChannels]);
 
   const handleSelectSource = async (sourceId: string, force = false) => {
     if (!sourceId) return;
@@ -394,6 +397,9 @@ export default function App() {
 
   return (
     <div className="dplus-shell">
+      <a href="#main-content" className="skip-link">
+        Saltar al contenido principal
+      </a>
       <div className="ambient-aurora" aria-hidden="true" />
 
       <TopBar
@@ -404,8 +410,9 @@ export default function App() {
         onQueryChange={setQuery}
         hdOnly={hdOnly}
         onHdOnlyChange={setHdOnly}
-        spanishOnly={spanishOnly}
-        onSpanishOnlyChange={setSpanishOnly}
+        languages={languages}
+        selectedLang={selectedLang}
+        onLangChange={setSelectedLang}
         onOpenShortcuts={() => setShortcutsOpen(true)}
       />
 
@@ -425,7 +432,7 @@ export default function App() {
         />
       )}
 
-      <main className={`dplus-main ${theaterMode ? "theater" : ""}`}>
+      <main id="main-content" className={`dplus-main ${theaterMode ? "theater" : ""}`}>
         <VideoStage
           playback={playback}
           useProxy={useProxy}

@@ -46,7 +46,19 @@ class TestHexagonalAPI(unittest.IsolatedAsyncioTestCase):
 
                 r_ch = await client.get("/api/channels")
                 self.assertEqual(r_ch.status_code, 200)
-                self.assertGreaterEqual(r_ch.json()["total"], 200)
+                ch_data = r_ch.json()
+                self.assertGreaterEqual(ch_data["total"], 200)
+                self.assertIsInstance(ch_data.get("languages"), list)
+                self.assertTrue(any(lang["code"] == "es" for lang in ch_data["languages"]))
+
+                # Selección de fuente virtual "Ver Todo" (combina todas las listas locales HD)
+                r_all = await client.post("/api/sources/all_channels/select")
+                self.assertEqual(r_all.status_code, 200)
+                self.assertGreaterEqual(r_all.json()["total"], 300)
+
+                r_all_deportes = await client.get("/api/channels?group=Deportes")
+                self.assertEqual(r_all_deportes.status_code, 200)
+                self.assertGreaterEqual(r_all_deportes.json()["total"], 100)
 
                 # Carga de demo y subida de archivo M3U
                 r_demo = await client.post("/api/playlist/demo")

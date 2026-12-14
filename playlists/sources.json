@@ -1,9 +1,17 @@
 {
-  "active_source_id": "iptv_series",
+  "active_source_id": "spa_hd_local",
   "sources": [
     {
+      "id": "all_channels",
+      "name": "🌐 Ver Todo (Todos los Canales HD)",
+      "category": "Destacadas",
+      "kind": "virtual",
+      "url": "",
+      "custom": false
+    },
+    {
       "id": "spa_hd_local",
-      "name": "⭐ Español HD Estables (Verificada)",
+      "name": "⭐ TV en Español HD (Verificados)",
       "category": "Destacadas",
       "kind": "local",
       "path": "playlists/spa_hd_estables.m3u",
@@ -12,7 +20,7 @@
     },
     {
       "id": "deportes_hd_local",
-      "name": "🏆 Deportes HD Estables (153 Verificados)",
+      "name": "🏆 Deportes HD (153 Verificados)",
       "category": "Destacadas",
       "kind": "local",
       "path": "playlists/deportes_hd_estables.m3u",
@@ -21,7 +29,7 @@
     },
     {
       "id": "tdtchannels",
-      "name": "TDTChannels (España HD Estable)",
+      "name": "🇪🇸 TV de España (TDT HD)",
       "category": "Destacadas",
       "kind": "url",
       "url": "https://www.tdtchannels.com/lists/tv.m3u8",
@@ -29,120 +37,120 @@
     },
     {
       "id": "freetv_global",
-      "name": "Free-TV Curada (Global HD)",
+      "name": "🌍 TV Mundial Seleccionada",
       "category": "Destacadas",
       "kind": "url",
       "url": "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
       "custom": false
     },
     {
-      "id": "iptv_series",
-      "name": "Series (iptv-org)",
-      "category": "Entretenimiento",
-      "kind": "url",
-      "url": "https://iptv-org.github.io/iptv/categories/series.m3u",
-      "custom": false
-    },
-    {
       "id": "iptv_sports",
-      "name": "Deportes (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "⚽ Deportes del Mundo (Todos)",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/sports.m3u",
       "custom": false
     },
     {
+      "id": "iptv_series",
+      "name": "📺 Series",
+      "category": "Por Tema",
+      "kind": "url",
+      "url": "https://iptv-org.github.io/iptv/categories/series.m3u",
+      "custom": false
+    },
+    {
       "id": "iptv_doc",
-      "name": "Documentales (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "🎥 Documentales",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/documentary.m3u",
       "custom": false
     },
     {
       "id": "iptv_anim",
-      "name": "Animación / Anime (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "🎨 Animación y Anime",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/animation.m3u",
       "custom": false
     },
     {
       "id": "iptv_kids",
-      "name": "Infantil (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "🧸 Infantil y Familia",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/kids.m3u",
       "custom": false
     },
     {
       "id": "iptv_music",
-      "name": "Música (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "🎵 Música",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/music.m3u",
       "custom": false
     },
     {
       "id": "iptv_news",
-      "name": "Noticias (iptv-org)",
-      "category": "Entretenimiento",
+      "name": "📰 Noticias",
+      "category": "Por Tema",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/categories/news.m3u",
       "custom": false
     },
     {
       "id": "iptv_spa",
-      "name": "Español Completo (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🌎 Español (Catálogo Completo)",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/languages/spa.m3u",
       "custom": false
     },
     {
       "id": "iptv_cl",
-      "name": "Chile (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇨🇱 Chile",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/cl.m3u",
       "custom": false
     },
     {
       "id": "iptv_ar",
-      "name": "Argentina (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇦🇷 Argentina",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/ar.m3u",
       "custom": false
     },
     {
       "id": "iptv_mx",
-      "name": "México (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇲🇽 México",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/mx.m3u",
       "custom": false
     },
     {
       "id": "iptv_co",
-      "name": "Colombia (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇨🇴 Colombia",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/co.m3u",
       "custom": false
     },
     {
       "id": "iptv_pe",
-      "name": "Perú (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇵🇪 Perú",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/pe.m3u",
       "custom": false
     },
     {
       "id": "iptv_es",
-      "name": "España (iptv-org)",
-      "category": "Países e Idioma",
+      "name": "🇪🇸 España",
+      "category": "Por País",
       "kind": "url",
       "url": "https://iptv-org.github.io/iptv/countries/es.m3u",
       "custom": false

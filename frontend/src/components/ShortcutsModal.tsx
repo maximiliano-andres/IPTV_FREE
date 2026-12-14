@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { Keyboard, X } from "lucide-react";
 
 interface ShortcutsModalProps {
@@ -17,6 +18,19 @@ const SHORTCUTS = [
 ];
 
 export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
+  const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      closeBtnRef.current?.focus();
+    } else if (previousFocusRef.current) {
+      previousFocusRef.current.focus();
+      previousFocusRef.current = null;
+    }
+  }, [open]);
+
   if (!open) return null;
 
   return (
@@ -34,6 +48,7 @@ export function ShortcutsModal({ open, onClose }: ShortcutsModalProps) {
             <h3>Atajos de teclado</h3>
           </div>
           <button
+            ref={closeBtnRef}
             type="button"
             className="btn-icon-sq"
             onClick={onClose}

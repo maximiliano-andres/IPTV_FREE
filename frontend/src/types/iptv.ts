@@ -28,9 +28,16 @@ export interface SourcesResponse {
   sources: PlaylistSource[];
 }
 
+export interface LanguageOption {
+  code: string;
+  label: string;
+  count: number;
+}
+
 export interface ChannelsResponse {
   total: number;
   groups: string[];
+  languages?: LanguageOption[];
   items: Channel[];
   active_source_id: string;
   validating?: boolean;

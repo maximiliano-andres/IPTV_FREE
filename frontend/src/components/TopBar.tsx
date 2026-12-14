@@ -1,5 +1,5 @@
 import { Globe, HelpCircle, Home, PlusCircle, Radio, Search, Sparkles, Tv, X } from "lucide-react";
-import type { ActiveTab } from "../types/iptv";
+import type { ActiveTab, LanguageOption } from "../types/iptv";
 
 interface TopBarProps {
   activeTab: ActiveTab;
@@ -9,8 +9,9 @@ interface TopBarProps {
   onQueryChange: (val: string) => void;
   hdOnly: boolean;
   onHdOnlyChange: (val: boolean) => void;
-  spanishOnly: boolean;
-  onSpanishOnlyChange: (val: boolean) => void;
+  languages: LanguageOption[];
+  selectedLang: string;
+  onLangChange: (code: string) => void;
   onOpenShortcuts: () => void;
 }
 
@@ -22,8 +23,9 @@ export function TopBar({
   onQueryChange,
   hdOnly,
   onHdOnlyChange,
-  spanishOnly,
-  onSpanishOnlyChange,
+  languages,
+  selectedLang,
+  onLangChange,
   onOpenShortcuts,
 }: TopBarProps) {
   return (
@@ -95,15 +97,22 @@ export function TopBar({
           )}
         </div>
 
-        <button
-          type="button"
-          className={`hd-pill ${spanishOnly ? "active" : ""}`}
-          onClick={() => onSpanishOnlyChange(!spanishOnly)}
-          title="Mostrar solo canales en Español"
-        >
-          <Globe size={14} />
-          <span>ES</span>
-        </button>
+        <div className="lang-filter-wrap" title="Filtrar canales por idioma">
+          <Globe size={15} className="lang-filter-icon" aria-hidden="true" />
+          <select
+            className={`glass-select lang-select ${selectedLang ? "active" : ""}`}
+            value={selectedLang}
+            onChange={(e) => onLangChange(e.target.value)}
+            aria-label="Filtrar por idioma"
+          >
+            <option value="">Todos los idiomas</option>
+            {languages.map((lang) => (
+              <option key={lang.code} value={lang.code}>
+                {lang.label} ({lang.count})
+              </option>
+            ))}
+          </select>
+        </div>
 
         <button
           type="button"

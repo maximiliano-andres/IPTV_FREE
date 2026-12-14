@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Globe, Radio, RefreshCw, Sparkles, Trash2, Trophy, Tv } from "lucide-react";
 import type { PlaylistSource } from "../types/iptv";
 
@@ -11,15 +12,16 @@ interface HubsRowProps {
 }
 
 const FEATURED_HUB_IDS = [
+  "all_channels",
   "spa_hd_local",
   "deportes_hd_local",
-  "tdtchannels",
-  "freetv_global",
   "iptv_series",
   "iptv_anim",
+  "tdtchannels",
 ];
 
 function getHubIcon(id: string) {
+  if (id === "all_channels") return <Globe size={22} />;
   if (id.includes("deportes") || id.includes("sports")) return <Trophy size={22} />;
   if (id.includes("spa") || id.includes("tdt")) return <Tv size={22} />;
   if (id.includes("freetv") || id.includes("global")) return <Globe size={22} />;
@@ -29,7 +31,7 @@ function getHubIcon(id: string) {
 
 function getHubShortTitle(src: PlaylistSource): string {
   return src.name
-    .replace(/^[⭐🏆🎬]\s*/u, "")
+    .replace(/^[^\p{L}\p{N}]+/u, "")
     .replace(/\s*\([^)]*\)/g, "")
     .trim();
 }
@@ -45,6 +47,17 @@ export function HubsRow({
   const featured = sources.filter((s) => FEATURED_HUB_IDS.includes(s.id) || s.custom).slice(0, 6);
   const hubs = featured.length > 0 ? featured : sources.slice(0, 6);
   const activeSource = sources.find((s) => s.id === activeSourceId);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    setConfirmDelete(false);
+  }, [activeSourceId]);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const t = window.setTimeout(() => setConfirmDelete(false), 4000);
+    return () => window.clearTimeout(t);
+  }, [confirmDelete]);
 
   const grouped = sources.reduce<Record<string, PlaylistSource[]>>((acc, src) => {
     const key = src.category || "Otras";
@@ -77,7 +90,7 @@ export function HubsRow({
 
       <div className="hubs-utility-bar">
         <div className="hubs-select-wrap">
-          <span className="toolbar-label">Todas las fuentes</span>
+          <span className="toolbar-label">Explorar sección o país</span>
           <select
             className="glass-select source-select"
             value={activeSourceId}
@@ -116,10 +129,18 @@ export function HubsRow({
             <button
               type="button"
               className="btn-danger"
-              onClick={() => onDeleteSource(activeSource.id)}
+              onClick={() => {
+                if (confirmDelete) {
+                  setConfirmDelete(false);
+                  onDeleteSource(activeSource.id);
+                } else {
+                  setConfirmDelete(true);
+                }
+              }}
+              aria-label={confirmDelete ? "Confirmar eliminación de fuente" : "Eliminar fuente personalizada"}
             >
               <Trash2 size={14} />
-              <span>Eliminar</span>
+              <span>{confirmDelete ? "¿Confirmar?" : "Eliminar"}</span>
             </button>
           )}
         </div>

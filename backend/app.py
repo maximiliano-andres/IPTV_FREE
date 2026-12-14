@@ -13,6 +13,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.adapters.inbound.playlists_router import build_playlists_router
 from backend.adapters.inbound.proxy_router import build_proxy_router
+from backend.adapters.inbound.security_middleware import (
+    OptionalApiTokenMiddleware,
+    RateLimitMiddleware,
+    SecurityHeadersMiddleware,
+    security_logger,
+)
 from backend.adapters.inbound.sources_router import build_sources_router
 from backend.adapters.inbound.xtream_router import build_xtream_router
 from backend.adapters.outbound.http_playlist_fetcher import HttpPlaylistFetcher
@@ -96,7 +102,10 @@ def create_app(
     channel_state = InMemoryChannelState()
     playlist_fetcher = HttpPlaylistFetcher(base_dir=base_dir)
     xtream_gateway = HttpxXtreamGateway()
-    stream_proxy = HttpxStreamProxy(allow_private=cfg.allow_private_proxy)
+    stream_proxy = HttpxStreamProxy(
+        allow_private=cfg.allow_private_proxy,
+        verify_tls=cfg.verify_tls,
+    )
     channel_validator = HttpxChannelValidator()
 
     playlist_service = PlaylistService(
@@ -137,7 +146,7 @@ def create_app(
         lifespan=lifespan,
     )
 
-    # CORS habilitado para permitir servir el frontend de forma independiente si se desea
+    # CORS restringido por defecto a orígenes locales (configurable vía IPTV_CORS_ORIGINS)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -146,6 +155,13 @@ def create_app(
     )
     application.add_middleware(SelectiveGZipMiddleware, minimum_size=1024)
     application.add_middleware(ImmutableAssetsMiddleware)
+    if cfg.rate_limit_per_min > 0:
+        application.add_middleware(
+            RateLimitMiddleware, max_requests_per_min=cfg.rate_limit_per_min
+        )
+    if cfg.api_token:
+        application.add_middleware(OptionalApiTokenMiddleware, api_token=cfg.api_token)
+    application.add_middleware(SecurityHeadersMiddleware)
 
     @application.get("/api/health", tags=["system"])
     async def health():
@@ -158,8 +174,17 @@ def create_app(
 
     # Mapeo centralizado de excepciones de dominio -> respuestas HTTP (orjson en Rust)
     @application.exception_handler(ValidationError)
-    async def _handle_validation(_req: Request, exc: ValidationError):
-        return OrjsonResponse(status_code=400, content={"detail": str(exc)})
+    async def _handle_validation(req: Request, exc: ValidationError):
+        msg = str(exc)
+        if "bloqueado" in msg.lower() or "privadas" in msg.lower():
+            client_ip = req.client.host if req.client else "unknown"
+            security_logger.warning(
+                "security.ssrf_blocked ip=%s path=%s reason=%s",
+                client_ip,
+                req.url.path,
+                msg,
+            )
+        return OrjsonResponse(status_code=400, content={"detail": msg})
 
     @application.exception_handler(NotFoundError)
     async def _handle_not_found(_req: Request, exc: NotFoundError):

@@ -147,6 +147,41 @@ SPANISH_NAME_RE = re.compile(
     re.IGNORECASE,
 )
 
+CATEGORY_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
+    (
+        "Deportes",
+        re.compile(
+            r"\b(sports?|deportes?|f[uú]tbol|soccer|racing|golf|tennis|fight|box|motor|"
+            r"espn|bein|tyc|dazn|tudn|gol\s*tv|nba|nfl|mlb|ufc)\b",
+            re.IGNORECASE,
+        ),
+    ),
+    ("Noticias", re.compile(r"\b(news|noticias?|informativos?|actualidad)\b", re.IGNORECASE)),
+    ("Series", re.compile(r"\b(series?|novelas?|drama|comedy|comedia)\b", re.IGNORECASE)),
+    ("Animación", re.compile(r"\b(animation|animaci[oó]n|anime|cartoons?)\b", re.IGNORECASE)),
+    ("Infantil", re.compile(r"\b(kids?|infantil|ni[nñ]os?|family|familia)\b", re.IGNORECASE)),
+    ("Documentales", re.compile(r"\b(documentar\w*|ciencia|science|history|historia|nature|naturaleza|education|educaci[oó]n|culture|cultura)\b", re.IGNORECASE)),
+    ("Música", re.compile(r"\b(music|m[uú]sica)\b", re.IGNORECASE)),
+    ("Entretenimiento", re.compile(r"\b(entertainment|entretenimiento|general|lifestyle|variedades|classic|movies?|cine)\b", re.IGNORECASE)),
+    ("Religión", re.compile(r"\b(religi\w*|christian|cristian\w*)\b", re.IGNORECASE)),
+)
+
+
+def normalize_category_group(raw_group: str, channel_name: str = "") -> str:
+    """Unifica categorías multilingües (Sports/Deportes, News/Noticias, etc.) en secciones claras."""
+    primary = raw_group.strip()
+    if primary:
+        for label, pattern in CATEGORY_RULES:
+            if pattern.search(primary):
+                return label
+    if channel_name:
+        for label, pattern in CATEGORY_RULES[:7]:
+            if pattern.search(channel_name):
+                return label
+    if not primary or primary.lower() in ("undefined", "uncategorized", "other", "otras", "sin categoría"):
+        return "General"
+    return primary.split(";")[0].strip() or "General"
+
 OTHER_LANG_NAME_RE: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pt", re.compile(r"\b(portugu[eê]s|brasil|brazil)\b", re.IGNORECASE)),
     ("fr", re.compile(r"\b(fran[cç]ais|french|france)\b", re.IGNORECASE)),
@@ -275,9 +310,11 @@ def parse_m3u(content: str, default_lang_code: str = "") -> list[Channel]:
             name = (
                 line.rsplit(",", 1)[-1].strip() if "," in line else "Canal sin nombre"
             )
+            raw_group = attrs.get("group-title", "")
+            clean_name = name or "Canal sin nombre"
             current_meta = {
-                "name": name or "Canal sin nombre",
-                "group": attrs.get("group-title") or "Sin categoría",
+                "name": clean_name,
+                "group": normalize_category_group(raw_group, clean_name),
                 "logo": attrs.get("tvg-logo", ""),
                 "tvg_id": attrs.get("tvg-id", ""),
                 "tvg_language": attrs.get("tvg-language", ""),
