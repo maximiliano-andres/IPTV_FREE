@@ -13,7 +13,7 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 [![Granian](https://img.shields.io/badge/Granian-Rust_ASGI-DEA584?style=for-the-badge&logo=rust&logoColor=black)](https://github.com/emmett-framework/granian)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](https://www.docker.com/)
 
-[![Pruebas](https://img.shields.io/badge/tests-21%20passing-10b981?style=flat-square)](#-calidad-y-pruebas)
+[![Pruebas](https://img.shields.io/badge/tests-26%20passing-10b981?style=flat-square)](#-calidad-y-pruebas)
 [![Ruff](https://img.shields.io/badge/lint-ruff%200%20errors-6366f1?style=flat-square)](#-calidad-y-pruebas)
 [![Pyright](https://img.shields.io/badge/types-pyright%200%20errors-3178c6?style=flat-square)](#-calidad-y-pruebas)
 [![HLS.js](https://img.shields.io/badge/streaming-HLS.js%201.5-06b6d4?style=flat-square)](#-tecnología)
@@ -40,7 +40,7 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 | **El problema** | Las listas IPTV públicas suelen tener cientos de canales caídos, desordenados, sin idioma visible y bloqueados por políticas CORS al intentar verlos en un navegador web. |
 | **La solución** | Un servidor local con proxy de streaming integrado que valida canales en segundo plano, detecta su idioma y resolución, los ordena alfabéticamente y los presenta en una interfaz web estilo catálogo de streaming. |
 | **Para quién** | Usuarios particulares que quieren ver TV abierta en vivo desde su computador, celular o Smart TV en red local, y desarrolladores interesados en arquitectura hexagonal aplicada a streaming. |
-| **Seguridad** | Protección anti-SSRF contra direcciones privadas/locales (incluso tras redirecciones HTTP), límite de 15 MB en carga de archivos M3U y ejecución en Docker con usuario sin privilegios. |
+| **Seguridad** | Protección anti-SSRF (pre y post-redirección) con logs de auditoría, cabeceras HTTP seguras (CSP, `X-Frame-Options`, `nosniff`), CORS restringido por defecto, rate limiting por IP, token opcional (`IPTV_API_TOKEN`), límite de 15 MB en carga M3U y Docker sin privilegios. |
 | **Alcance** | Reproducción de listas M3U/M3U8 y cuentas Xtream Codes (TV en vivo, VOD y series), exportación de listas propias (`/playlist.m3u`), favoritos/recientes locales y temporizador de apagado. No incluye DRM ni cuentas multiusuario. |
 
 > [!IMPORTANT]
@@ -56,7 +56,7 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 > - `docs/screenshots/01-inicio-hero.png` — Portada con Hero Spotlight, Hubs de fuentes y carriles horizontales.
 > - `docs/screenshots/02-reproductor-hd.png` — Reproductor 16:9 en vivo con selector de calidad, temporizador y Proxy CORS.
 > - `docs/screenshots/03-guia-rapida-cine.png` — Modo Cine con la Mini-guía lateral superpuesta y filtro de Favoritos.
-> - `docs/screenshots/04-filtros-idioma-atajos.png` — Búsqueda filtrada por idioma (`ES`) y calidad (`HD`) junto al modal de atajos.
+> - `docs/screenshots/04-filtros-idioma-atajos.png` — Búsqueda filtrada por selector de idioma y calidad (`HD`) junto al modal de atajos.
 
 <!--
 <table>
@@ -77,7 +77,7 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
     </td>
     <td width="50%">
       <img src="docs/screenshots/04-filtros-idioma-atajos.png" alt="Filtros y atajos" />
-      <p align="center"><strong>Idioma y atajos</strong>: Etiquetas de idioma por tarjeta, filtro ES/HD y ayuda rápida de teclado.</p>
+      <p align="center"><strong>Idioma y atajos</strong>: Etiquetas de idioma por tarjeta, selector dinámico de idioma/HD y ayuda rápida de teclado.</p>
     </td>
   </tr>
 </table>
@@ -91,8 +91,8 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 
 | | Funcionalidad | Qué permite hacer |
 | :-: | :--- | :--- |
-| 📺 | **Catálogo visual por categorías** | Navegar canales en carriles horizontales con logos, etiqueta de calidad (`4K`, `1080p`, `720p`) e idioma detectado antes de abrir el canal. |
-| 🌍 | **Filtro rápido de idioma y HD** | Activar **ES** o **HD** en la barra superior para quedarse solo con señales en español o en alta definición en cualquier lista mundial. |
+| 📺 | **Catálogo unificado y vista Ver Todo** | Explorar **🌐 Ver Todo** o cambiar de sección/país en carriles horizontales con categorías unificadas en español (*Deportes*, *Noticias*, *Series*, *Infantil*, etc.), calidad (`4K`, `1080p`, `720p`) e idioma en cada tarjeta. |
+| 🌍 | **Selector dinámico de idioma y filtro HD** | Elegir cualquier idioma disponible en la lista (**Español**, **Inglés**, **Portugués**, etc.) con su conteo real y combinarlo con el filtro **HD** o el buscador. |
 | ⭐ | **Favoritos y Seguir viendo** | Marcar canales con estrella, ver un carril de **Mis Favoritos**, otro de **Vistos recientemente** y retomar el último canal desde la portada. |
 | 🎬 | **Modo Cine y Guía rápida** | Ocultar el catálogo para enfocarse en el video y abrir la **Guía rápida** (`G`) sobre el video para hacer zapping sin interrupciones. |
 | ⏱️ | **Temporizador y Picture-in-Picture** | Programar el apagado automático (`15`, `30`, `60` o `90 min`) o sacar el video a una ventana flotante (PiP) mientras usas otras apps. |
@@ -103,9 +103,9 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 | | Funcionalidad | Detalle técnico |
 | :-: | :--- | :--- |
 | 🧱 | **Arquitectura Hexagonal** | Separación estricta en `domain/`, `ports/`, `application/` y `adapters/` (inbound FastAPI, outbound `httpx`/JSON/memoria). |
-| 🚀 | **Proxy HLS con HTTP/2 y fallback** | Pool persistente `httpx` (Keep-Alive + HTTP/2), fallback automático a HTTP/1.1 ante `RemoteProtocolError` y cadena de cabeceras `Chrome → VLC → Same-Origin` con caché LRU por host. |
-| 🔍 | **Validador interno asíncrono** | Sondeo en segundo plano (35 workers, timeout 10 s, caché TTL 20 min) que filtra canales caídos y los inserta ordenados con `bisect.insort`. |
-| 🛡️ | **Reproductor HLS resiliente** | `hls.js` cargado bajo demanda (*lazy-load*), recuperación automática de `MEDIA_ERROR`/`NETWORK_ERROR`, reintento Proxy ↔ Directo y watchdog anti-congelamiento (12 s). |
+| 🚀 | **Proxy HLS con HTTP/2, retry y fallback** | Pool persistente `httpx` (Keep-Alive + HTTP/2), fallback automático a HTTP/1.1 ante `RemoteProtocolError`, reintento silencioso ante `502/503/504` y cadena de cabeceras `Chrome → VLC → Same-Origin` con caché LRU por host. |
+| 🔍 | **Validador interno y normalizador** | Sondeo en segundo plano (35 workers, timeout 10 s, caché TTL 20 min) que filtra canales caídos, unifica categorías multilingües, agrupa *mirrors* (`backup_urls`) y ordena A→Z con `bisect.insort`. |
+| 🛡️ | **Reproductor HLS resiliente y seguridad ISO** | `hls.js` bajo demanda (*lazy-load*), failover automático de *mirrors*, memoria de ruta por host (`Proxy`/`Directo`), watchdog anti-congelamiento (12 s) y middlewares de seguridad HTTP, rate limit y token opcional. |
 | ⚡ | **Serialización y servidor en Rust** | Respuestas JSON con `orjson` (7.5× más rápido que `asdict` + `json`), servidor ASGI **Granian** (Tokio/Hyper) y compilación React con **SWC**. |
 | 📦 | **Exportación M3U dinámica** | Endpoints `/playlist.m3u` y `/playlist/{source_id}.m3u` con soporte de filtros (`lang`, `hd_only`, `group`, `q`) y modo `proxied=true`. |
 
@@ -128,8 +128,8 @@ Aplicación web de uso doméstico y educativo que centraliza listas IPTV públic
 
 - **Arquitectura limpia y desacoplada:** el núcleo (`backend/domain/` y `backend/application/`) no importa FastAPI ni `httpx`; las pruebas unitarias ejecutan casos de uso con repositorios y gateways simulados en memoria.
 - **Ingeniería de rendimiento medible:** pool persistente HTTP/2 (latencia de segmento de `153 ms` en frío a `19 ms` promedio en caliente), `orjson` sin `dataclasses.asdict()` (`0.051 ms` para 250 canales), carga diferida de `hls.js` (~70 % menos JS inicial) y caché inmutable en `/assets/*`.
-- **Seguridad defensiva aplicada:** protección anti-SSRF que valida tanto la URL inicial como la URL final tras redirecciones `301/302`, límite de tamaño en subida de archivos y contenedor Docker con usuario no-root (`appuser`).
-- **Diseño UX basado en principios ergonómicos:** controles primarios `>= 40 px` (Ley de Fitts), atajos de teclado completos, *skeleton loaders* al cambiar de fuente y memoria de volumen/favoritos.
+- **Seguridad defensiva aplicada (ISO/IEC 25010 y 27002):** protección anti-SSRF antes y después de redirecciones `301/302` con registro de auditoría (`iptv.security`), cabeceras HTTP de endurecimiento (CSP, `X-Frame-Options`, `nosniff`, `Referrer-Policy`), rate limiting deslizante por IP, autenticación opcional por token con `secrets.compare_digest` y contenedor Docker no-root (`appuser`).
+- **Diseño UX y accesibilidad (Ley de Fitts / WCAG 2.2 AA / ISO 9241-110):** controles primarios `>= 40 px`, foco visible por teclado (`:focus-visible`), soporte `prefers-reduced-motion`, confirmación en 2 pasos al eliminar fuentes, atajos de teclado completos y *skeleton loaders*.
 
 ---
 
@@ -170,7 +170,7 @@ flowchart TD
     A["🚀 Abrir IPTV Studio"] --> B["Auto-conexión a fuente guardada"]
     B --> C{"¿Qué desea hacer?"}
     C -->|"Explorar"| D["Elegir Hub o categoría"]
-    C -->|"Buscar"| E["Filtrar por texto, ES o HD"]
+    C -->|"Buscar"| E["Filtrar por texto, idioma o HD"]
     C -->|"Otra lista"| F["Agregar M3U o conectar Xtream"]
     D --> G["Seleccionar canal"]
     E --> G
@@ -260,8 +260,11 @@ La aplicación funciona sin crear ningún archivo `.env`. Si deseas personalizar
 | Variable | Obligatoria | Descripción | Valor por defecto |
 | :--- | :---: | :--- | :--- |
 | `IPTV_PORT` | No | Puerto publicado en Docker Compose. | `8000` |
-| `IPTV_CORS_ORIGINS` | No | Orígenes permitidos separados por coma. | `*` |
+| `IPTV_CORS_ORIGINS` | No | Orígenes permitidos separados por coma. | `http://localhost:8000,http://127.0.0.1:8000,http://localhost:5173,http://127.0.0.1:5173` |
+| `IPTV_API_TOKEN` | No | Token opcional para proteger `/api/*` (salvo `/api/health`) y `/playlist*.m3u`. | *(vacío / desactivado)* |
+| `IPTV_RATE_LIMIT_PER_MIN` | No | Límite de peticiones por minuto por IP en `/api/proxy` y mutaciones (`0` desactiva). | `600` |
 | `IPTV_ALLOW_PRIVATE_PROXY` | No | Permite que `/api/proxy` consulte IPs locales/privadas (`true`/`false`). | `false` |
+| `IPTV_VERIFY_TLS` | No | Exige validación estricta de certificados TLS en `/api/proxy` (`true`/`false`). | `false` |
 | `IPTV_MAX_UPLOAD_MB` | No | Tamaño máximo permitido para subir archivos `.m3u` (en MB). | `15` |
 
 ### Paso 2: Ejecutar el proyecto
@@ -321,22 +324,22 @@ make dev-frontend
 
 ### Cómo funciona el acceso
 
-IPTV Studio **no requiere inicio de sesión ni tiene usuarios propios**: al abrir `http://127.0.0.1:8000`, el backend se conecta automáticamente a la última fuente guardada en `playlists/sources.json` (si no existe o falla la red, carga los 3 streams de prueba de la lista **Demo**). Si conectas un servidor **Xtream Codes** en la pestaña **Xtream**, esas credenciales solo se usan en memoria para consultar ese servidor externo y no se almacenan en disco.
+Por defecto, IPTV Studio **no requiere inicio de sesión ni tiene usuarios propios** para uso local: al abrir `http://127.0.0.1:8000`, el backend se conecta automáticamente a la última fuente guardada en `playlists/sources.json` (por defecto **🌐 Ver Todo**; si falla la red, carga los 3 streams de prueba de la lista **Demo**). Si deseas proteger la API en red o VPS, define `IPTV_API_TOKEN` y envía el token vía `Authorization: Bearer <token>`, `X-API-Key: <token>` o `?token=<token>` (útil para VLC/Smart TVs). Las credenciales de **Xtream Codes** solo se usan en memoria y nunca se almacenan en disco.
 
 ---
 
 ## 📖 Manual de uso
 
 ### Paso 1 · Abrir y explorar el catálogo
-Al entrar a `http://127.0.0.1:8000` verás el banner destacado superior y las 6 tarjetas de fuentes rápidas (Hubs). Haz clic en **Ver ahora** para reproducir el canal destacado, en **Seguir viendo** para retomar tu último canal, o elige cualquiera de los Hubs (por ejemplo, **Español HD Estables** o **Deportes HD Estables**).
+Al entrar a `http://127.0.0.1:8000` verás el banner destacado superior y las 6 tarjetas de fuentes rápidas (Hubs), comenzando por **Ver Todo** (que reúne todos los canales HD verificados). Haz clic en **Ver ahora** para reproducir el canal destacado, en **Seguir viendo** para retomar tu último canal, o elige cualquiera de los Hubs (por ejemplo, **Ver Todo**, **TV en Español HD** o **Deportes HD**).
 
 ### Paso 2 · Cambiar de fuente o agregar tu propia lista
-- En la barra bajo los Hubs puedes abrir **Todas las fuentes** para cambiar entre las 18 fuentes preconfiguradas y pulsar **Actualizar** para descargar cambios recientes.
+- En la barra bajo los Hubs puedes abrir **Explorar sección o país** para cambiar entre las 19 fuentes organizadas en *Destacadas*, *Por Tema* y *Por País*, y pulsar **Actualizar** para descargar cambios recientes.
 - Si tienes tu propio enlace, abre **Agregar M3U** en la barra superior, escribe un nombre y la URL, y pulsa **Guardar y Conectar** (o **Subir .m3u** para un archivo local).
 - Si usas **Xtream**, ingresa servidor, usuario, contraseña, elige *TV en Vivo*, *Series* o *Películas* y pulsa **Conectar**.
 
 ### Paso 3 · Filtrar por idioma, calidad o búsqueda
-Usa el buscador superior para filtrar por nombre, categoría o idioma. Activa **ES** para ver solo canales en español, **HD** para quedarte solo con señales en alta definición, o combina ambos.
+Usa el buscador superior para filtrar por nombre, categoría o idioma. Abre el selector **Todos los idiomas** para elegir cualquier idioma presente en la lista (por ejemplo, **Español** o **Inglés** con su cantidad real), activa **HD** para quedarte solo con señales en alta definición, o combina ambos.
 
 ### Paso 4 · Controlar la reproducción y hacer zapping
 Mientras ves un canal puedes ajustar **Calidad: Auto**, activar un tiempo en **Apagado** (`15` a `90 min`), abrir la **Guía rápida** (`G`), pasar al canal anterior/siguiente (`[` / `]`), activar **Modo cine** (`T`) o abrir **Picture-in-Picture**. Si un canal no carga, deja activado **Proxy CORS**.
@@ -353,6 +356,8 @@ Pega `http://127.0.0.1:8000/playlist.m3u` en VLC (*Abrir ubicación de red*) par
 | `Señal congelada · reconectando (1/2)...` | El watchdog detectó un corte y está reconectando automáticamente; espera unos segundos. |
 | `La fuente no contiene canales M3U válidos.` | La URL o archivo no tiene formato `#EXTM3U` válido; revisa que el enlace apunte directamente a un `.m3u` o `.m3u8`. |
 | `El archivo excede el tamaño máximo permitido (15 MB).` | El archivo `.m3u` supera el límite de seguridad; aumenta `IPTV_MAX_UPLOAD_MB` si confías en el archivo. |
+| `Demasiadas solicitudes. Intenta nuevamente en unos segundos.` | Se superó el límite de peticiones por minuto (`HTTP 429`); espera unos segundos o ajusta `IPTV_RATE_LIMIT_PER_MIN`. |
+| `Acceso no autorizado. Se requiere token válido.` | El servidor tiene `IPTV_API_TOKEN` activo (`HTTP 401`); envía el token por cabecera `Authorization: Bearer` o `?token=`. |
 
 > [!TIP]
 > Pulsa la tecla **`?`** (o el botón **`?`** en la esquina superior derecha) en cualquier momento para ver la lista completa de atajos de teclado integrados.
@@ -363,24 +368,27 @@ Pega `http://127.0.0.1:8000/playlist.m3u` en VLC (*Abrir ubicación de red*) par
 
 | Riesgo | Cómo se mitiga en el código |
 | :--- | :--- |
-| **SSRF (acceso a red interna vía proxy)** | `validate_http_url()` en `backend/domain/rules.py` bloquea esquemas distintos de `http`/`https`, `localhost`, dominios `.local`/`.internal` y rangos IP privados/loopback/link-local. Se valida antes de la petición y nuevamente tras redirecciones `301/302`. |
+| **SSRF (acceso a red interna vía proxy)** | `validate_http_url()` en `backend/domain/rules.py` bloquea esquemas distintos de `http`/`https`, `localhost`, dominios `.local`/`.internal` y rangos IP privados/loopback/link-local antes y después de redirecciones `301/302`, registrando el intento en el logger `iptv.security`. |
+| **Inyección / clickjacking / MIME sniffing** | `SecurityHeadersMiddleware` inyecta `Content-Security-Policy`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` y `Permissions-Policy` en todas las respuestas. |
+| **Abuso de ancho de banda o flood (DoS)** | `RateLimitMiddleware` aplica una ventana deslizante por IP sobre `/api/proxy` y mutaciones `POST/PUT/PATCH/DELETE` (`600 req/min` por defecto, `HTTP 429` + `Retry-After: 60`). |
+| **Acceso no autorizado en despliegues remotos** | `OptionalApiTokenMiddleware` (activable vía `IPTV_API_TOKEN`) protege `/api/*` y `/playlist*.m3u` con comparación en tiempo constante (`secrets.compare_digest`) y CORS restringido por defecto a orígenes locales. |
 | **Denegación de servicio por subida de archivos** | `POST /api/playlist/upload` lee como máximo `max_upload_bytes + 1` (15 MB por defecto) y rechaza archivos mayores con HTTP 400. |
 | **Ejecución privilegiada en contenedor** | El `Dockerfile` crea y ejecuta el proceso bajo el usuario no-root `appuser`. |
-| **Fuga de secretos en disco** | Las credenciales de Xtream Codes no se persisten en disco ni en `playlists/sources.json`. |
+| **Fuga de secretos y validación TLS** | Las credenciales Xtream nunca se guardan en disco; la verificación estricta de certificados TLS en el proxy se puede exigir con `IPTV_VERIFY_TLS=true`. |
 | **Compresión innecesaria sobre video binario** | `SelectiveGZipMiddleware` comprime JSON/HTML/JS/CSS pero omite `/api/proxy` para evitar ataques de compresión y sobrecarga de CPU en streams. |
 
 ---
 
 ## ✅ Calidad y pruebas
 
-El proyecto cuenta con **21 pruebas automatizadas** (dominio, casos de uso con adaptadores simulados, proxy con fallback, validador de canales, repositorio JSON, guardias anti-SSRF y endpoints FastAPI), además de verificación de tipos y linter:
+El proyecto cuenta con **26 pruebas automatizadas** (dominio, normalización de categorías, casos de uso con adaptadores simulados, proxy con fallback, validador de canales, repositorio JSON, guardias anti-SSRF, cabeceras de seguridad, rate limiting, token opcional y endpoints FastAPI), además de verificación de tipos y linter:
 
 ```bash
-# Ejecutar toda la verificación (build React + Ruff + Pyright + 21 tests)
+# Ejecutar toda la verificación (build React + Ruff + Pyright + 26 tests)
 make check
 
 # O de forma individual:
-uv run python -m unittest discover -s tests -v   # 21 tests unitarios e integración
+uv run python -m unittest discover -s tests -v   # 26 tests unitarios e integración
 uv run ruff check .                               # Linter Python (0 errores)
 uv run pyright .                                  # Tipado estático Python (0 errores)
 npm --prefix frontend run build                   # Tipado TypeScript + bundle React/SWC
@@ -395,7 +403,7 @@ npm --prefix frontend run build                   # Tipado TypeScript + bundle R
 ├── frontend/             # Interfaz React 19 + TypeScript + Vite/SWC (componentes, hooks y estilos)
 ├── playlists/            # Configuración persistente (sources.json) y listas HD verificadas (.m3u)
 ├── scripts/              # Utilidad CLI para filtrar y regenerar listas HD verificadas (3 saltos)
-├── tests/                # Suite de 21 pruebas unitarias y de integración del backend
+├── tests/                # Suite de 26 pruebas unitarias, de seguridad e integración del backend
 ├── Dockerfile            # Build multi-stage (Node 22 + uv + Granian Rust ASGI)
 ├── docker-compose.yml    # Despliegue local con volumen persistente y límites de recursos
 ├── Makefile              # Atajos de desarrollo, build, verificación y Docker
@@ -444,7 +452,7 @@ Las señales públicas de TV abierta cambian de URL, caducan sus tokens o tienen
 | :--- | :--- |
 | Estado de fuente activa compartido en memoria (uso individual/doméstico). | Soporte multi-sesión con almacenamiento persistente en SQLite/Redis. |
 | Sin guía de programación horaria (EPG) sobre los canales. | Parser XMLTV opcional para mostrar programa actual y barra de progreso usando `tvg-id`. |
-| Verificación de certificados SSL relajada (`verify=False`) para compatibilidad con servidores IPTV antiguos. | Opción configurable en `Settings` para exigir SSL estricto o permitir excepciones por host. |
+| `IPTV_VERIFY_TLS` aplica de forma global a todo el proxy (`false` por defecto para compatibilidad con emisoras antiguas). | Permitir lista blanca de excepciones TLS por host manteniendo `true` por defecto. |
 | Sin tests automatizados de componentes React (solo `tsc -b` + `vite build`). | Agregar suite de pruebas de interfaz con Vitest + Testing Library. |
 | Sin soporte de instalación PWA ni enlace QR integrado. | Agregar `manifest.json`, icono y modal QR para abrir fácilmente en celular o Smart TV. |
 
@@ -457,4 +465,3 @@ Las señales públicas de TV abierta cambian de URL, caducan sus tokens o tienen
 *Arquitectura Hexagonal · Backend Asíncrono en Python & Rust (FastAPI, Granian, orjson) · Frontend React 19 & TypeScript · Streaming HLS · Docker Multi-Stage*
 
 </div>
-.
